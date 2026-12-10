@@ -11,6 +11,12 @@ node_modules
 dist
 dist-ssr
 *.local
+.env
+backend/.env
+backend/uploads/*
+!backend/uploads/.gitkeep
+backend/private_uploads/*
+!backend/private_uploads/.gitkeep
 
 # Editor directories and files
 .vscode/*

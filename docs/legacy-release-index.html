@@ -1,0 +1,2859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1"/>
+<meta name="theme-color" content="#C8872A"/>
+<meta name="description" content="Book trusted home service workers near you. AC repair, cleaning, plumbing, electrical & more."/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="default"/>
+<meta name="apple-mobile-web-app-title" content="Go Coolie"/>
+<meta property="og:title" content="Go Coolie — Home Services"/>
+<meta property="og:description" content="Trusted workers for AC repair, cleaning, plumbing & more."/>
+<meta property="og:type" content="website"/>
+<title>Go Coolie — Home Services</title>
+<link rel="manifest" href="manifest.json"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet"/>
+
+<style>
+/* ═══════════════════════════════════════
+   DESIGN TOKENS
+═══════════════════════════════════════ */
+:root{
+  --gold:#C8872A; --gold-l:#FDF3E3; --gold-m:#E8A94A; --gold-d:#9A6018;
+  --walnut:#7C4A1E; --parchment:#F5F0E8; --cream:#FDF3E3;
+  --sage:#4A7C59; --sage-l:#EBF5EE; --sage-d:#2E5439;
+  --terra:#C0522A; --terra-l:#FAEDE7;
+  --charcoal:#2C2820; --mid:#7C6A58; --muted:#B8A898; --border:#E0D8CE;
+  --white:#FFFFFF; --dark-bg:#1A1612;
+  --sidebar-w:264px;
+  --nav-h:68px;
+  --hdr-h:60px;
+  --safe-bottom:env(safe-area-inset-bottom,0px);
+  --shadow-card:0 2px 16px rgba(124,74,30,0.08);
+  --shadow-modal:0 24px 60px rgba(44,40,32,0.3);
+  --radius-xl:20px; --radius-lg:16px; --radius-md:12px; --radius-sm:8px;
+  --font-display:'DM Serif Display',Georgia,serif;
+  --font-body:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,sans-serif;
+  --font-mono:'JetBrains Mono','Courier New',monospace;
+}
+
+/* ═══════════════════════════════════════
+   RESET & BASE
+═══════════════════════════════════════ */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+html{height:100%;scroll-behavior:smooth;}
+body{
+  font-family:var(--font-body);
+  background:var(--parchment);
+  color:var(--charcoal);
+  height:100%;
+  overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+}
+button,input,select,textarea{font-family:var(--font-body);outline:none;}
+a{color:inherit;text-decoration:none;}
+img{max-width:100%;display:block;}
+::selection{background:var(--gold-l);color:var(--walnut);}
+
+/* ═══════════════════════════════════════
+   APP SHELL
+═══════════════════════════════════════ */
+#app{
+  display:flex;
+  height:100dvh;
+  height:100vh;
+  width:100%;
+  overflow:hidden;
+  position:relative;
+}
+
+/* ── SIDEBAR (Desktop) ── */
+#sidebar{
+  width:var(--sidebar-w);
+  height:100%;
+  background:var(--white);
+  border-right:1px solid var(--border);
+  display:flex;
+  flex-direction:column;
+  flex-shrink:0;
+  z-index:100;
+  transition:transform 0.3s ease;
+}
+.sidebar-logo{
+  padding:24px 20px 20px;
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:12px;
+  cursor:pointer;
+}
+.logo-icon{
+  width:44px;height:44px;
+  background:var(--gold);border-radius:13px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:22px;
+  box-shadow:0 4px 12px rgba(200,135,42,0.3);
+}
+.logo-text{font-family:var(--font-display);font-size:20px;color:var(--walnut);}
+.logo-sub{font-size:10px;color:var(--muted);margin-top:1px;}
+
+.sidebar-user{
+  padding:14px 16px;
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:10px;
+}
+.su-avatar{
+  width:40px;height:40px;border-radius:12px;
+  background:var(--gold-l);
+  display:flex;align-items:center;justify-content:center;
+  font-size:18px;flex-shrink:0;
+  border:2px solid var(--gold-m);
+}
+.su-name{font-size:13px;font-weight:700;color:var(--charcoal);}
+.su-role{font-size:10px;color:var(--muted);}
+.su-badge{
+  margin-left:auto;
+  width:8px;height:8px;border-radius:50%;background:#22C55E;
+  flex-shrink:0;
+}
+
+.sidebar-nav{flex:1;padding:14px 10px;overflow-y:auto;scrollbar-width:none;}
+.sidebar-nav::-webkit-scrollbar{display:none;}
+.sidebar-section-label{
+  font-size:10px;font-weight:700;color:var(--muted);
+  text-transform:uppercase;letter-spacing:0.08em;
+  padding:0 10px 8px;margin-top:8px;
+}
+.sni{
+  display:flex;align-items:center;gap:10px;
+  padding:10px 12px;border-radius:var(--radius-md);
+  cursor:pointer;transition:all 0.15s;
+  margin-bottom:2px;
+}
+.sni:hover{background:var(--gold-l);}
+.sni.active{background:var(--gold);color:#fff;}
+.sni.active .sni-ic,.sni.active .sni-lb{color:#fff;}
+.sni-ic{font-size:18px;width:24px;text-align:center;}
+.sni-lb{font-size:13px;font-weight:600;color:var(--charcoal);}
+.sni .badge-count{
+  margin-left:auto;
+  background:var(--terra);color:#fff;
+  font-size:10px;font-weight:700;
+  padding:2px 7px;border-radius:20px;
+  min-width:20px;text-align:center;
+}
+
+.sidebar-bottom{
+  padding:14px 16px;
+  border-top:1px solid var(--border);
+}
+.mode-toggle-wrap{
+  background:var(--parchment);border-radius:var(--radius-lg);
+  padding:4px;display:flex;gap:4px;margin-bottom:10px;
+}
+.mt-btn{
+  flex:1;padding:7px 4px;border-radius:var(--radius-md);
+  font-size:11px;font-weight:700;cursor:pointer;
+  border:none;background:transparent;color:var(--mid);
+  transition:all 0.2s;text-align:center;
+}
+.mt-btn.active{background:var(--gold);color:#fff;box-shadow:0 2px 8px rgba(200,135,42,0.3);}
+
+/* ── MAIN AREA ── */
+#main{
+  flex:1;display:flex;flex-direction:column;
+  overflow:hidden;min-width:0;
+}
+
+/* ── TOP HEADER (Desktop) ── */
+#top-header{
+  height:var(--hdr-h);
+  background:var(--white);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;
+  padding:0 24px;
+  gap:14px;
+  flex-shrink:0;
+  z-index:50;
+}
+.hamburger{
+  width:36px;height:36px;border-radius:10px;
+  background:var(--parchment);border:none;
+  display:none;align-items:center;justify-content:center;
+  cursor:pointer;font-size:18px;
+  flex-shrink:0;
+}
+.th-title{font-family:var(--font-display);font-size:18px;color:var(--walnut);}
+.th-loc{
+  display:flex;align-items:center;gap:6px;
+  background:var(--gold-l);border:1px solid var(--gold-m);
+  border-radius:20px;padding:5px 12px;cursor:pointer;
+  margin-left:auto;
+  transition:all 0.2s;
+}
+.th-loc:hover{background:var(--cream);}
+.th-loc-dot{width:7px;height:7px;background:var(--gold);border-radius:50%;animation:pulseDot 2s infinite;flex-shrink:0;}
+.th-loc-text{font-size:12px;font-weight:600;color:var(--walnut);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.th-notif{
+  width:36px;height:36px;border-radius:10px;
+  background:var(--parchment);border:none;
+  cursor:pointer;font-size:18px;
+  display:flex;align-items:center;justify-content:center;
+  position:relative;flex-shrink:0;
+}
+.notif-dot{
+  position:absolute;top:6px;right:6px;
+  width:8px;height:8px;background:var(--terra);
+  border-radius:50%;border:2px solid var(--white);
+}
+
+/* ── SCREEN AREA ── */
+#screen-area{
+  flex:1;overflow:hidden;position:relative;
+}
+
+/* ── BOTTOM NAV (Mobile) ── */
+#bottom-nav{
+  height:calc(var(--nav-h) + var(--safe-bottom));
+  background:var(--white);
+  border-top:1px solid var(--border);
+  display:none;
+  align-items:flex-start;
+  justify-content:space-around;
+  padding:8px 4px 0;
+  padding-bottom:var(--safe-bottom);
+  z-index:100;
+  flex-shrink:0;
+}
+.bni{
+  display:flex;flex-direction:column;align-items:center;
+  gap:2px;cursor:pointer;padding:4px 10px;
+  border-radius:var(--radius-md);transition:all 0.2s;flex:1;
+  position:relative;
+}
+.bni-ic{font-size:22px;color:var(--muted);transition:all 0.2s;}
+.bni-lb{font-size:9px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;transition:all 0.2s;}
+.bni.active .bni-ic,.bni.active .bni-lb{color:var(--gold);}
+.bni .notif-pip{
+  position:absolute;top:2px;right:calc(50% - 16px);
+  width:8px;height:8px;background:var(--terra);border-radius:50%;
+  border:2px solid var(--white);
+}
+
+/* ═══════════════════════════════════════
+   SCREENS
+═══════════════════════════════════════ */
+.screen{
+  position:absolute;inset:0;
+  display:none;flex-direction:column;
+  background:var(--parchment);
+  overflow:hidden;
+}
+.screen.active{display:flex;}
+.scr-scroll{
+  flex:1;overflow-y:auto;overflow-x:hidden;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:thin;
+  scrollbar-color:var(--border) transparent;
+}
+.scr-scroll::-webkit-scrollbar{width:4px;}
+.scr-scroll::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px;}
+
+/* Screen Header */
+.scr-hdr{
+  display:flex;align-items:center;gap:12px;
+  padding:14px 18px;
+  background:var(--white);
+  border-bottom:1px solid var(--border);
+  flex-shrink:0;
+}
+.scr-hdr-title{font-family:var(--font-display);font-size:18px;color:var(--walnut);}
+.back-btn{
+  width:38px;height:38px;border-radius:var(--radius-md);
+  background:var(--gold-l);border:none;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  flex-shrink:0;transition:all 0.2s;
+}
+.back-btn:hover{background:var(--gold-m);}
+.back-btn svg{width:18px;height:18px;stroke:var(--walnut);fill:none;stroke-width:2.2;}
+
+/* ═══════════════════════════════════════
+   TYPOGRAPHY UTILITIES
+═══════════════════════════════════════ */
+.t-display{font-family:var(--font-display);line-height:1.1;}
+.t-mono{font-family:var(--font-mono);}
+.slbl{font-size:11px;font-weight:700;color:var(--mid);letter-spacing:0.08em;text-transform:uppercase;}
+
+/* ═══════════════════════════════════════
+   COMPONENT LIBRARY
+═══════════════════════════════════════ */
+
+/* Buttons */
+.btn{
+  width:100%;border:none;border-radius:var(--radius-lg);
+  padding:15px 20px;font-family:var(--font-body);
+  font-size:15px;font-weight:700;cursor:pointer;
+  transition:all 0.18s;display:flex;
+  align-items:center;justify-content:center;gap:8px;
+  position:relative;overflow:hidden;
+}
+.btn:active{transform:scale(0.97);}
+.btn:disabled{opacity:0.5;cursor:not-allowed;transform:none;}
+.btn-gold{background:var(--gold);color:#fff;}
+.btn-gold:hover:not(:disabled){background:var(--walnut);}
+.btn-sage{background:var(--sage);color:#fff;}
+.btn-sage:hover:not(:disabled){background:var(--sage-d);}
+.btn-outline{background:transparent;border:2px solid var(--gold);color:var(--gold);}
+.btn-outline:hover:not(:disabled){background:var(--gold-l);}
+.btn-ghost{background:var(--white);border:1.5px solid var(--border);color:var(--charcoal);}
+.btn-ghost:hover:not(:disabled){border-color:var(--gold);}
+.btn-danger{background:var(--terra-l);color:var(--terra);border:1.5px solid var(--terra);}
+.btn-sm{padding:10px 16px;font-size:13px;border-radius:var(--radius-md);}
+.btn-xs{padding:7px 12px;font-size:12px;border-radius:var(--radius-sm);}
+.btn-auto{width:auto;}
+.btn-loading::after{
+  content:'';width:16px;height:16px;border:2px solid rgba(255,255,255,0.3);
+  border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;margin-left:8px;
+}
+
+/* Cards */
+.card{background:var(--white);border-radius:var(--radius-xl);border:1.5px solid var(--border);padding:16px;box-shadow:var(--shadow-card);}
+.card-sm{background:var(--white);border-radius:var(--radius-lg);border:1.5px solid var(--border);padding:12px;box-shadow:var(--shadow-card);}
+.card-active{border-color:var(--gold);}
+
+/* Inputs */
+.inp{
+  width:100%;background:var(--white);
+  border:1.5px solid var(--border);border-radius:var(--radius-md);
+  padding:13px 16px;font-family:var(--font-body);
+  font-size:14px;color:var(--charcoal);
+  transition:all 0.2s;
+}
+.inp:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(200,135,42,0.1);}
+.inp.error{border-color:var(--terra);box-shadow:0 0 0 3px rgba(192,82,42,0.1);}
+.inp.success{border-color:var(--sage);box-shadow:0 0 0 3px rgba(74,124,89,0.1);}
+textarea.inp{resize:none;height:84px;line-height:1.5;}
+select.inp{cursor:pointer;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23B8A898' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;}
+.inp-lbl{font-size:11px;font-weight:700;color:var(--mid);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px;}
+.inp-grp{margin-bottom:16px;}
+.inp-err{font-size:11px;color:var(--terra);margin-top:4px;display:none;}
+.inp-grp.has-error .inp-err{display:block;}
+.inp-grp.has-error .inp{border-color:var(--terra);}
+
+/* Badges */
+.badge{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:20px;font-size:11px;font-weight:700;}
+.badge-gold{background:var(--gold-l);color:var(--walnut);border:1px solid var(--gold-m);}
+.badge-sage{background:var(--sage-l);color:var(--sage-d);border:1px solid var(--sage);}
+.badge-terra{background:var(--terra-l);color:var(--terra);border:1px solid var(--terra);}
+.badge-grey{background:#F0EDE8;color:var(--mid);border:1px solid var(--border);}
+.badge-dark{background:var(--charcoal);color:#fff;}
+
+/* Stars */
+.stars{color:var(--gold-m);letter-spacing:1px;}
+
+/* Verified */
+.verified{display:inline-flex;align-items:center;gap:3px;font-size:10px;font-weight:700;color:var(--sage);background:var(--sage-l);border-radius:6px;padding:2px 7px;}
+
+/* Online dots */
+.dot-on{width:10px;height:10px;background:#22C55E;border-radius:50%;border:2.5px solid var(--white);flex-shrink:0;}
+.dot-busy{width:10px;height:10px;background:#EAB308;border-radius:50%;border:2.5px solid var(--white);flex-shrink:0;}
+
+/* Divider */
+.divider{height:1px;background:var(--border);margin:0;}
+.divider-label{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px;}
+.divider-label::before,.divider-label::after{content:'';flex:1;height:1px;background:var(--border);}
+
+/* Progress bar */
+.prog-bar{height:5px;background:var(--border);border-radius:4px;overflow:hidden;}
+.prog-fill{height:100%;border-radius:4px;transition:width 0.4s ease;}
+.prog-fill.gold{background:var(--gold);}
+.prog-fill.sage{background:var(--sage);}
+
+/* Step dots */
+.step-dots{display:flex;gap:6px;margin-bottom:16px;}
+.step-dot{width:8px;height:8px;border-radius:50%;background:var(--border);transition:all 0.3s;}
+.step-dot.done{background:var(--sage);}
+.step-dot.cur{background:var(--gold);width:24px;border-radius:4px;}
+
+/* Toggle */
+.toggle{position:relative;width:52px;height:28px;flex-shrink:0;}
+.toggle input{opacity:0;width:0;height:0;position:absolute;}
+.toggle-slider{position:absolute;inset:0;background:#D1C9BD;border-radius:14px;cursor:pointer;transition:all 0.3s;}
+.toggle-slider::before{content:'';position:absolute;height:20px;width:20px;left:4px;bottom:4px;background:#fff;border-radius:50%;transition:all 0.3s;box-shadow:0 2px 4px rgba(0,0,0,0.15);}
+.toggle input:checked+.toggle-slider{background:var(--sage);}
+.toggle input:checked+.toggle-slider::before{transform:translateX(24px);}
+
+/* Chip scroll */
+.chip-row{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none;}
+.chip-row::-webkit-scrollbar{display:none;}
+.chip{display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 8px;background:var(--white);border:1.5px solid var(--border);border-radius:14px;cursor:pointer;flex-shrink:0;width:78px;transition:all 0.2s;}
+.chip:hover,.chip.sel{background:var(--gold);border-color:var(--gold);}
+.chip:hover .chip-lb,.chip.sel .chip-lb{color:#fff;}
+.chip:hover .chip-ic,.chip.sel .chip-ic{background:rgba(255,255,255,0.2);}
+.chip-ic{width:38px;height:38px;border-radius:11px;background:var(--gold-l);display:flex;align-items:center;justify-content:center;font-size:20px;transition:all 0.2s;}
+.chip-lb{font-size:10px;font-weight:600;color:var(--charcoal);text-align:center;transition:all 0.2s;line-height:1.2;}
+
+/* Worker card */
+.wcard{
+  background:var(--white);border-radius:var(--radius-xl);
+  padding:14px;border:1.5px solid var(--border);
+  cursor:pointer;transition:all 0.2s;
+  position:relative;overflow:hidden;
+}
+.wcard::before{content:'';position:absolute;top:0;left:0;width:4px;height:100%;background:var(--gold);}
+.wcard:hover{border-color:var(--gold);transform:translateY(-2px);box-shadow:0 8px 28px rgba(124,74,30,0.12);}
+.wcard-top{display:flex;align-items:flex-start;gap:12px;margin-bottom:12px;}
+.wavatar{width:52px;height:52px;border-radius:14px;background:var(--gold-l);display:flex;align-items:center;justify-content:center;font-size:22px;position:relative;flex-shrink:0;}
+.wstats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;border-top:1px solid var(--border);padding-top:10px;margin-bottom:10px;text-align:center;}
+.wstat-val{font-family:var(--font-mono);font-size:13px;font-weight:500;color:var(--charcoal);}
+.wstat-lb{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;margin-top:1px;}
+
+/* Location pill */
+.loc-pill{display:flex;align-items:center;gap:8px;background:var(--white);border:1.5px solid var(--gold);border-radius:26px;padding:9px 16px;cursor:pointer;transition:all 0.2s;}
+.loc-pill:hover{background:var(--gold-l);}
+.loc-dot{width:9px;height:9px;background:var(--gold);border-radius:50%;flex-shrink:0;}
+
+/* Upload slot */
+.upload-slot{border:2px dashed var(--border);border-radius:var(--radius-md);padding:20px;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;transition:all 0.2s;background:var(--white);text-align:center;}
+.upload-slot:hover{border-color:var(--gold);background:var(--gold-l);}
+.upload-slot.us-done{border-style:solid;border-color:var(--sage);background:var(--sage-l);}
+.upload-slot.us-error{border-style:solid;border-color:var(--terra);background:var(--terra-l);}
+.upload-slot.us-review{border-style:solid;border-color:var(--gold-m);background:var(--gold-l);}
+
+/* Tracking steps */
+.tst{display:flex;align-items:flex-start;gap:12px;padding:8px 0;}
+.tst-ic{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;flex-shrink:0;}
+.tst-done{background:var(--sage-l);}
+.tst-cur{background:var(--gold-l);animation:glowStep 1.5s infinite;}
+.tst-wait{background:#F0EDE8;}
+.tst-line{width:2px;background:var(--border);height:16px;margin-left:15px;}
+.tst-line.done{background:var(--sage);}
+
+/* Info rows */
+.info-row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);}
+.info-row:last-child{border-bottom:none;}
+.info-key{font-size:13px;color:var(--mid);}
+.info-val{font-size:13px;font-weight:600;color:var(--charcoal);}
+
+/* ═══════════════════════════════════════
+   DARK SCREENS
+═══════════════════════════════════════ */
+.dark-screen{background:var(--dark-bg)!important;}
+.dark-screen .scr-scroll{background:var(--dark-bg);}
+
+/* ═══════════════════════════════════════
+   TOAST SYSTEM
+═══════════════════════════════════════ */
+#toast-container{
+  position:fixed;top:20px;left:50%;transform:translateX(-50%);
+  z-index:9999;display:flex;flex-direction:column;gap:8px;
+  pointer-events:none;min-width:280px;max-width:360px;
+}
+.toast{
+  background:var(--charcoal);color:#fff;
+  padding:12px 18px;border-radius:var(--radius-lg);
+  font-size:13px;font-weight:500;
+  display:flex;align-items:center;gap:10px;
+  animation:toastIn 0.3s ease both;
+  box-shadow:0 8px 24px rgba(44,40,32,0.3);
+  pointer-events:auto;
+}
+.toast.toast-success{background:var(--sage);}
+.toast.toast-error{background:var(--terra);}
+.toast.toast-warning{background:var(--walnut);}
+.toast.hide{animation:toastOut 0.3s ease both;}
+
+/* ═══════════════════════════════════════
+   OVERLAY & MODAL
+═══════════════════════════════════════ */
+#overlay{
+  position:fixed;inset:0;background:rgba(44,40,32,0.5);
+  z-index:200;display:none;backdrop-filter:blur(2px);
+}
+#overlay.active{display:block;}
+.bottom-sheet{
+  position:fixed;bottom:0;left:0;right:0;
+  background:var(--white);border-radius:24px 24px 0 0;
+  z-index:201;
+  transform:translateY(100%);
+  transition:transform 0.35s cubic-bezier(.4,0,.2,1);
+  max-height:85vh;overflow-y:auto;
+}
+.bottom-sheet.open{transform:translateY(0);}
+.bs-handle{width:40px;height:4px;background:var(--border);border-radius:4px;margin:12px auto 4px;}
+
+/* ═══════════════════════════════════════
+   OFFLINE BANNER
+═══════════════════════════════════════ */
+#offline-banner{
+  display:none;
+  background:var(--terra);color:#fff;
+  text-align:center;font-size:12px;font-weight:600;
+  padding:8px;z-index:9998;
+  position:fixed;top:0;left:0;right:0;
+}
+
+/* ═══════════════════════════════════════
+   PWA INSTALL PROMPT
+═══════════════════════════════════════ */
+#install-prompt{
+  display:none;
+  position:fixed;bottom:80px;left:16px;right:16px;
+  background:var(--walnut);color:#fff;
+  border-radius:var(--radius-xl);padding:16px;
+  z-index:500;
+  box-shadow:var(--shadow-modal);
+  animation:slideUp 0.4s ease;
+}
+.ip-content{display:flex;align-items:center;gap:12px;}
+.ip-icon{width:44px;height:44px;background:var(--gold);border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;}
+.ip-title{font-size:14px;font-weight:700;}
+.ip-sub{font-size:11px;opacity:0.7;margin-top:2px;}
+.ip-actions{display:flex;gap:8px;margin-top:12px;}
+.ip-btn{flex:1;padding:9px;border-radius:var(--radius-md);font-size:12px;font-weight:700;cursor:pointer;border:none;transition:all 0.2s;}
+.ip-install{background:var(--gold);color:#fff;}
+.ip-dismiss{background:rgba(255,255,255,0.1);color:rgba(255,255,255,0.7);}
+
+/* ═══════════════════════════════════════
+   ANIMATIONS
+═══════════════════════════════════════ */
+@keyframes pulseDot{0%,100%{box-shadow:0 0 0 0 rgba(200,135,42,0.4);}50%{box-shadow:0 0 0 6px rgba(200,135,42,0);}}
+@keyframes pulseGreen{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,0.4);}50%{box-shadow:0 0 0 6px rgba(34,197,94,0);}}
+@keyframes expand{0%{opacity:1;transform:scale(0.8);}100%{opacity:0;transform:scale(1.4);}}
+@keyframes spin{to{transform:rotate(360deg);}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(16px);}to{opacity:1;transform:translateY(0);}}
+@keyframes slideUp{from{opacity:0;transform:translateY(20px);}to{opacity:1;transform:translateY(0);}}
+@keyframes glowStep{0%,100%{box-shadow:0 0 0 0 rgba(200,135,42,0.3);}50%{box-shadow:0 0 0 6px rgba(200,135,42,0);}}
+@keyframes connPulse{0%{opacity:0.3;transform:scale(0.7);}100%{opacity:1;transform:scale(1.1);}}
+@keyframes toastIn{from{opacity:0;transform:translateY(-10px) scale(0.95);}to{opacity:1;transform:translateY(0) scale(1);}}
+@keyframes toastOut{from{opacity:1;}to{opacity:0;transform:translateY(-10px);}}
+@keyframes shimmer{from{background-position:200% 0;}to{background-position:-200% 0;}}
+
+/* Skeleton loading */
+.skeleton{
+  background:linear-gradient(90deg,var(--border) 25%,var(--parchment) 50%,var(--border) 75%);
+  background-size:200% 100%;
+  animation:shimmer 1.5s infinite;
+  border-radius:var(--radius-md);
+}
+
+/* ═══════════════════════════════════════
+   RESPONSIVE BREAKPOINTS
+═══════════════════════════════════════ */
+
+/* Hide nav on pre-auth / fullscreen screens */
+body.no-nav #bottom-nav{ display:none !important; }
+body.no-nav #top-header{ display:none !important; }
+body.no-nav #sidebar{ display:none !important; }
+
+@media (max-width:767px){
+  #sidebar{display:none;}
+  #top-header{display:none;}
+  #bottom-nav{display:flex;}
+  .hamburger{display:none;}
+  body{background:var(--white);}
+}
+@media (min-width:768px) and (max-width:1023px){
+  #sidebar{width:64px;}
+  .sidebar-logo .logo-text,.sidebar-logo .logo-sub,
+  .sidebar-section-label,.sni .sni-lb,.sni .badge-count,
+  .sidebar-user .su-name,.sidebar-user .su-role,.sidebar-user .su-badge,
+  .sidebar-bottom .mode-toggle-wrap,.sidebar-bottom .mt-btn:not(.active){display:none;}
+  .sni{padding:10px;justify-content:center;}
+  .sni-ic{width:auto;}
+  #top-header{display:flex;}
+  .hamburger{display:none;}
+}
+@media (min-width:1024px){
+  #sidebar{display:flex;}
+  #top-header{display:flex;}
+  .hamburger{display:none;}
+  body{background:#EDE4D5;}
+  #app{max-width:1400px;margin:0 auto;box-shadow:0 0 60px rgba(44,40,32,0.2);}
+}
+
+/* Desktop grid for some screens */
+@media(min-width:900px){
+  .desktop-grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+  .desktop-grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;}
+}
+
+/* ═══════════════════════════════════════
+   SPECIFIC SCREEN STYLES
+═══════════════════════════════════════ */
+
+/* Splash */
+#scr-splash{
+  background:linear-gradient(160deg,#FDF3E3 0%,#F5F0E8 50%,#EDE4D5 100%);
+  align-items:center;justify-content:center;
+}
+.splash-logo{text-align:center;animation:fadeUp 0.8s ease both;}
+.splash-icon{
+  width:100px;height:100px;background:var(--gold);border-radius:28px;
+  display:flex;align-items:center;justify-content:center;
+  margin:0 auto 24px;font-size:50px;
+  box-shadow:0 16px 48px rgba(200,135,42,0.35);
+}
+.splash-ctas{
+  position:absolute;bottom:10%;left:0;right:0;
+  display:flex;flex-direction:column;gap:12px;padding:0 32px;
+}
+
+/* Home */
+.home-hero{
+  background:var(--cream);
+  padding:16px 18px 14px;
+  flex-shrink:0;
+}
+.greeting-line{font-family:var(--font-display);font-size:26px;color:var(--walnut);margin-bottom:2px;}
+.greeting-sub{font-size:13px;color:var(--mid);margin-bottom:14px;}
+.search-trigger{
+  display:flex;align-items:center;gap:10px;
+  background:var(--white);border:1.5px solid var(--border);
+  border-radius:var(--radius-lg);padding:13px 16px;
+  cursor:pointer;transition:all 0.2s;
+}
+.search-trigger:hover{border-color:var(--gold);box-shadow:0 0 0 3px rgba(200,135,42,0.1);}
+.search-icon-box{
+  width:32px;height:32px;background:var(--gold);
+  border-radius:9px;display:flex;align-items:center;justify-content:center;
+  flex-shrink:0;
+}
+
+/* Dark search/connect screens */
+.dark-wrap{
+  display:flex;flex-direction:column;align-items:center;
+  justify-content:center;padding:40px 24px;
+  background:var(--dark-bg);flex:1;
+}
+
+/* Worker cards section */
+.section-wrap{padding:14px 18px;}
+.section-hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;}
+.see-all{font-size:12px;font-weight:700;color:var(--gold);cursor:pointer;}
+
+/* Earnings bar chart */
+.bar-chart{display:flex;align-items:flex-end;gap:6px;height:80px;background:var(--white);border-radius:var(--radius-lg);padding:12px;border:1.5px solid var(--border);}
+.bar-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;}
+.bar-fill-wrap{flex:1;width:100%;background:var(--parchment);border-radius:4px;position:relative;overflow:hidden;}
+.bar-fill{position:absolute;bottom:0;left:0;right:0;background:var(--gold-m);border-radius:4px;transition:height 0.5s ease;}
+.bar-fill.today{background:var(--gold);}
+.bar-label{font-size:9px;color:var(--mid);}
+
+/* Pulse search animation */
+.pulse-rings{position:relative;width:170px;height:170px;flex-shrink:0;}
+.pulse-ring{position:absolute;border-radius:50%;border:1.5px solid var(--gold);animation:expand 2s ease-out infinite;}
+.pulse-center{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:58px;height:58px;background:var(--gold);border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:28px;box-shadow:0 8px 24px rgba(200,135,42,0.4);}
+
+/* Connection animation */
+.conn-dots{display:flex;gap:5px;}
+.conn-dot{width:9px;height:9px;border-radius:50%;background:var(--gold-m);animation:connPulse 0.6s infinite alternate;}
+
+/* ═══════════════════════════════════════
+   VISUAL ENHANCEMENTS v2
+═══════════════════════════════════════ */
+
+/* Screen transition (restarts each time a screen becomes active) */
+@media (prefers-reduced-motion: no-preference){
+  .screen.active{animation:scrIn 0.24s cubic-bezier(0.25,0.46,0.45,0.94) backwards;}
+}
+@keyframes scrIn{from{opacity:0;transform:translateX(28px);}to{opacity:1;transform:translateX(0);}}
+
+/* Buttons */
+.btn{border-radius:20px;line-height:1.65;letter-spacing:0.01em;}
+.btn-sm{border-radius:14px;}
+.btn-xs{border-radius:10px;}
+.btn-gold{background:linear-gradient(135deg,#D4922E 0%,#C8872A 60%,#B8761E 100%);box-shadow:0 4px 16px rgba(200,135,42,0.32);}
+.btn-gold:hover:not(:disabled){background:linear-gradient(135deg,#9A6018 0%,#7C4A1E 100%);box-shadow:0 6px 24px rgba(124,74,30,0.38);transform:translateY(-1px);}
+.btn-gold:active:not(:disabled){transform:scale(0.97);}
+.btn-sage{box-shadow:0 4px 14px rgba(74,124,89,0.28);}
+.btn-ripple{position:absolute;border-radius:50%;background:rgba(255,255,255,0.35);transform:scale(0);animation:rippleAnim 0.55s linear;pointer-events:none;}
+@keyframes rippleAnim{to{transform:scale(4);opacity:0;}}
+
+/* Bottom nav */
+#bottom-nav{border-top:2.5px solid var(--gold);box-shadow:0 -4px 24px rgba(200,135,42,0.08);}
+.bni.active::before{content:'';position:absolute;top:-8px;left:50%;transform:translateX(-50%);width:44px;height:3px;background:var(--gold);border-radius:0 0 4px 4px;}
+.bni.active .bni-ic{transform:translateY(-2px);}
+
+/* Cards */
+.card{box-shadow:0 4px 24px rgba(124,74,30,0.10),0 1px 4px rgba(124,74,30,0.06);}
+.card-sm{box-shadow:0 3px 16px rgba(124,74,30,0.08),0 1px 3px rgba(124,74,30,0.05);}
+
+/* Worker cards: availability colour, stagger-in, lift */
+.wcard{box-shadow:0 4px 20px rgba(124,74,30,0.10);}
+.wcard.online-card::before{background:var(--sage);}
+.wcard.busy-card::before{background:#EAB308;}
+@media (prefers-reduced-motion: no-preference){
+  .wcard{animation:wCardIn 0.35s ease backwards;}
+  .wcard:nth-child(1){animation-delay:0.04s;}
+  .wcard:nth-child(2){animation-delay:0.10s;}
+  .wcard:nth-child(3){animation-delay:0.16s;}
+  .wcard:nth-child(4){animation-delay:0.22s;}
+}
+@keyframes wCardIn{from{opacity:0;transform:translateY(16px);}to{opacity:1;transform:translateY(0);}}
+.wcard:hover{transform:translateY(-4px);box-shadow:0 12px 36px rgba(124,74,30,0.16);}
+
+/* Splash + sidebar logo */
+.splash-icon{box-shadow:0 20px 60px rgba(200,135,42,0.42),0 0 0 8px rgba(200,135,42,0.10),0 0 0 16px rgba(200,135,42,0.05);}
+@media (prefers-reduced-motion: no-preference){
+  .splash-icon,.logo-icon{animation:logoFloat 3s ease-in-out infinite;}
+}
+@keyframes logoFloat{0%,100%{transform:translateY(0);}50%{transform:translateY(-8px);}}
+.sidebar-logo{background:linear-gradient(135deg,var(--gold-l) 0%,var(--cream) 100%);border-bottom:1.5px solid var(--gold-m);}
+.logo-icon{box-shadow:0 6px 20px rgba(200,135,42,0.30);}
+
+/* Chips */
+.chip{transition:all 0.22s cubic-bezier(0.34,1.56,0.64,1);}
+.chip.sel,.chip:hover{transform:scale(1.06);box-shadow:0 4px 16px rgba(200,135,42,0.22);}
+.chip:active{transform:scale(0.95);}
+
+/* OTP focus */
+.otp-input{transition:border-color 0.2s,box-shadow 0.2s,transform 0.15s;}
+.otp-input:focus{transform:scale(1.08);box-shadow:0 0 0 3px rgba(200,135,42,0.18);position:relative;z-index:1;}
+
+/* Earnings chart */
+.bar-fill{background:linear-gradient(180deg,var(--gold) 0%,var(--gold-m) 100%);border-radius:5px 5px 2px 2px;transition:height 0.7s cubic-bezier(0.34,1.2,0.64,1);}
+.bar-fill.today{background:linear-gradient(180deg,#F0A030 0%,var(--gold) 100%);box-shadow:0 -3px 10px rgba(200,135,42,0.35);}
+.bar-fill-wrap{border-radius:6px;background:#F0EBE2;}
+
+/* Toggle (larger) */
+.toggle{width:60px;height:32px;}
+.toggle-slider{border-radius:16px;}
+.toggle-slider::before{height:24px;width:24px;bottom:4px;left:4px;}
+.toggle input:checked+.toggle-slider::before{transform:translateX(28px);}
+.toggle input:checked+.toggle-slider{background:linear-gradient(135deg,var(--sage) 0%,#3A6B48 100%);box-shadow:0 2px 12px rgba(74,124,89,0.35);}
+
+/* Typography */
+body{line-height:1.65;}
+.slbl{font-size:12px;letter-spacing:0.09em;}
+.inp-lbl{font-size:12px;letter-spacing:0.06em;}
+.info-val{font-size:14px;font-weight:700;}
+
+/* Dark screens glow */
+.dark-wrap{background:radial-gradient(ellipse 60% 50% at 50% 35%,rgba(200,135,42,0.12) 0%,transparent 70%),var(--dark-bg);}
+.pulse-center{box-shadow:0 0 0 8px rgba(200,135,42,0.15),0 12px 36px rgba(200,135,42,0.45);}
+
+/* Home + search */
+.home-hero{background:linear-gradient(180deg,#FFFAF3 0%,var(--cream) 100%);border-bottom:1px solid rgba(200,135,42,0.12);}
+.section-hdr{padding-bottom:4px;border-bottom:1px solid rgba(200,135,42,0.12);margin-bottom:14px;}
+.search-trigger{border-radius:18px;box-shadow:0 2px 12px rgba(124,74,30,0.06);}
+.search-trigger:hover{box-shadow:0 4px 20px rgba(200,135,42,0.15),0 0 0 3px rgba(200,135,42,0.1);transform:translateY(-1px);}
+
+/* Progress, badges, back button, toast, inputs */
+.prog-fill.gold{background:linear-gradient(90deg,var(--gold-m),var(--gold));box-shadow:0 0 8px rgba(200,135,42,0.3);}
+.prog-fill.sage{background:linear-gradient(90deg,#6DBF84,var(--sage));box-shadow:0 0 8px rgba(74,124,89,0.3);}
+.verified{box-shadow:0 0 0 1.5px rgba(74,124,89,0.25);}
+.back-btn:hover{background:var(--gold-m);transform:scale(1.08) translateX(-2px);}
+.toast{border-radius:24px;padding:11px 20px;box-shadow:0 8px 32px rgba(44,40,32,0.25),0 2px 8px rgba(44,40,32,0.12);}
+.inp:focus{box-shadow:0 0 0 4px rgba(200,135,42,0.12),0 2px 8px rgba(200,135,42,0.08);background:#FFFDF8;}
+
+/* Countdown urgency (last 10 seconds) */
+@keyframes urgentPulse{from{opacity:1;}to{opacity:0.45;}}
+.cd-urgent{animation:urgentPulse 0.5s ease infinite alternate;}
+</style>
+</head>
+<body>
+
+<!-- ═══ OFFLINE BANNER ═══ -->
+<div id="offline-banner">📡 No internet connection — some features unavailable</div>
+
+<!-- ═══ TOAST CONTAINER ═══ -->
+<div id="toast-container" role="alert" aria-live="polite"></div>
+
+<!-- ═══ OVERLAY ═══ -->
+<div id="overlay" onclick="closeSheet()"></div>
+
+<!-- ═══ ADDRESS SHEET ═══ -->
+<div id="address-sheet" class="bottom-sheet">
+  <div class="bs-handle"></div>
+  <div style="padding:0 18px 24px;">
+    <div style="font-family:var(--font-display);font-size:20px;color:var(--walnut);margin-bottom:14px;">My Addresses</div>
+    <div style="background:linear-gradient(135deg,#D4E8C2,#C2D9E8,#E8DCC2);border-radius:var(--radius-lg);height:140px;position:relative;overflow:hidden;border:1.5px solid var(--border);margin-bottom:14px;">
+      <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--mid);opacity:0.6;">📍 Map View</div>
+      <div style="position:absolute;top:50%;left:55%;transform:translate(-50%,-100%);font-size:24px;">📍</div>
+      <div style="position:absolute;top:40%;left:30%;transform:translate(-50%,-100%);font-size:18px;opacity:0.5;">📍</div>
+    </div>
+    <div class="card" style="margin-bottom:12px;">
+      <div class="info-row">
+        <div style="display:flex;align-items:center;gap:10px;"><span style="font-size:20px;">🏠</span><div><div style="font-size:13px;font-weight:700;">Home</div><div style="font-size:11px;color:var(--mid);">14, Anna Nagar West</div></div></div>
+        <span class="badge badge-gold">Default</span>
+      </div>
+      <div class="info-row" style="border-bottom:none;padding-bottom:0;">
+        <div style="display:flex;align-items:center;gap:10px;"><span style="font-size:20px;">💼</span><div><div style="font-size:13px;font-weight:700;">Work</div><div style="font-size:11px;color:var(--mid);">32, Nungambakkam High Rd</div></div></div>
+        <span style="font-size:18px;color:var(--muted);">›</span>
+      </div>
+    </div>
+    <button class="btn btn-outline" onclick="closeSheet();toast('📍 Map picker coming soon','warning')">＋ Add New Address</button>
+  </div>
+</div>
+
+<!-- ═══ PWA INSTALL PROMPT ═══ -->
+<div id="install-prompt">
+  <div class="ip-content">
+    <div class="ip-icon">🔧</div>
+    <div><div class="ip-title">Add Go Coolie to Home Screen</div><div class="ip-sub">Fast access, works offline</div></div>
+  </div>
+  <div class="ip-actions">
+    <button class="ip-btn ip-install" id="ip-install-btn">Install App</button>
+    <button class="ip-btn ip-dismiss" onclick="dismissInstall()">Not now</button>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════
+     APP SHELL
+═══════════════════════════════════ -->
+<div id="app">
+
+  <!-- SIDEBAR -->
+  <nav id="sidebar" role="navigation" aria-label="Main navigation">
+    <div class="sidebar-logo" onclick="navigate('home')">
+      <div class="logo-icon">🔧</div>
+      <div><div class="logo-text">Go Coolie</div><div class="logo-sub">Home Services</div></div>
+    </div>
+    <div class="sidebar-user" id="sb-user" style="display:none;">
+      <div class="su-avatar" id="sb-avatar">🧑</div>
+      <div><div class="su-name" id="sb-name">Ravi Shankar</div><div class="su-role" id="sb-role">Customer</div></div>
+      <div class="su-badge" id="sb-online-dot"></div>
+    </div>
+
+    <!-- Mode toggle -->
+    <div style="padding:10px 10px 0;" id="sb-mode-wrap">
+      <div class="mode-toggle-wrap">
+        <button class="mt-btn active" onclick="setMode('user',true)" id="mt-user">👤 User</button>
+        <button class="mt-btn" onclick="setMode('worker',true)" id="mt-worker">🔧 Worker</button>
+      </div>
+    </div>
+
+    <!-- User nav -->
+    <div class="sidebar-nav" id="user-nav">
+      <div class="sidebar-section-label">Main</div>
+      <div class="sni active" onclick="navigate('home')" data-screen="home"><div class="sni-ic">🏠</div><div class="sni-lb">Home</div></div>
+      <div class="sni" onclick="navigate('bookings')" data-screen="bookings"><div class="sni-ic">📋</div><div class="sni-lb">My Bookings</div><span class="badge-count">1</span></div>
+      <div class="sni" onclick="navigate('messages')"><div class="sni-ic">💬</div><div class="sni-lb">Messages</div></div>
+      <div class="sidebar-section-label">Account</div>
+      <div class="sni" onclick="navigate('profile')" data-screen="profile"><div class="sni-ic">👤</div><div class="sni-lb">Profile</div></div>
+      <div class="sni" onclick="navigate('address')" data-screen="address"><div class="sni-ic">📍</div><div class="sni-lb">Addresses</div></div>
+    </div>
+
+    <!-- Worker nav -->
+    <div class="sidebar-nav" id="worker-nav" style="display:none;">
+      <div class="sidebar-section-label">Main</div>
+      <div class="sni active" onclick="navigate('wdash')" data-screen="wdash"><div class="sni-ic">📊</div><div class="sni-lb">Dashboard</div></div>
+      <div class="sni" onclick="navigate('wincoming')" data-screen="wincoming"><div class="sni-ic">📥</div><div class="sni-lb">Job Requests</div><span class="badge-count">1</span></div>
+      <div class="sni" onclick="navigate('wearnings')" data-screen="wearnings"><div class="sni-ic">💰</div><div class="sni-lb">Earnings</div></div>
+      <div class="sidebar-section-label">Account</div>
+      <div class="sni" onclick="navigate('wprofile')" data-screen="wprofile"><div class="sni-ic">👤</div><div class="sni-lb">My Profile</div></div>
+    </div>
+
+    <div class="sidebar-bottom">
+      <div class="mode-toggle-wrap" id="sb-mode-inner">
+        <button class="mt-btn active" onclick="setMode('user',true)" id="mt-user2">👤 User</button>
+        <button class="mt-btn" onclick="setMode('worker',true)" id="mt-worker2">🔧 Worker</button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- MAIN AREA -->
+  <div id="main">
+    <!-- TOP HEADER -->
+    <header id="top-header" role="banner">
+      <button class="hamburger" onclick="toggleSidebar()" aria-label="Toggle menu">☰</button>
+      <div class="th-title" id="th-title">Go Coolie</div>
+      <div class="th-loc" onclick="openSheet()" id="th-loc-pill" role="button" aria-label="Change location">
+        <div class="th-loc-dot"></div>
+        <div class="th-loc-text" id="th-loc-text">Anna Nagar, Chennai</div>
+      </div>
+      <button class="th-notif" aria-label="Notifications">
+        🔔<div class="notif-dot"></div>
+      </button>
+    </header>
+
+    <!-- SCREEN AREA -->
+    <main id="screen-area" role="main">
+
+<!-- ═══════════════════════════════════════════════════════════
+     ██╗   ██╗███████╗███████╗██████╗     ███████╗ ██████╗██████╗ ███████╗███████╗███╗   ██╗███████╗
+     ██║   ██║██╔════╝██╔════╝██╔══██╗    ██╔════╝██╔════╝██╔══██╗██╔════╝██╔════╝████╗  ██║██╔════╝
+     ██║   ██║███████╗█████╗  ██████╔╝    ███████╗██║     ██████╔╝█████╗  █████╗  ██╔██╗ ██║███████╗
+     ██║   ██║╚════██║██╔══╝  ██╔══██╗    ╚════██║██║     ██╔══██╗██╔══╝  ██╔══╝  ██║╚██╗██║╚════██║
+     ╚██████╔╝███████║███████╗██║  ██║    ███████║╚██████╗██║  ██║███████╗███████╗██║ ╚████║███████║
+      ╚═════╝ ╚══════╝╚══════╝╚═╝  ╚═╝    ╚══════╝ ╚═════╝╚═╝  ╚═╝╚══════╝╚══════╝╚═╝  ╚═══╝╚══════╝
+══════════════════════════════════════════════════════════════════════════════════════════════════ -->
+
+<!-- ═══ SPLASH ═══ -->
+<section class="screen active" id="scr-splash" aria-label="Welcome screen">
+  <div class="scr-scroll" style="background:linear-gradient(160deg,#FDF3E3 0%,#F5F0E8 55%,#EDE4D5 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100%;">
+    <div class="splash-logo">
+      <div class="splash-icon">🔧</div>
+      <div class="t-display" style="font-size:38px;color:var(--walnut);">Go Coolie</div>
+      <div style="font-size:14px;color:var(--mid);margin-top:8px;letter-spacing:0.03em;">Work done. Done right.</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:6px;">Trusted home services across India</div>
+    </div>
+    <div style="position:absolute;bottom:calc(60px + env(safe-area-inset-bottom));left:0;right:0;display:flex;flex-direction:column;gap:12px;padding:0 32px;max-width:480px;margin:0 auto;">
+      <button class="btn btn-gold" onclick="navigate('role')">Get Started</button>
+      <button class="btn btn-outline" onclick="navigate('login')">I already have an account</button>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ ROLE SELECT ═══ -->
+<section class="screen" id="scr-role" aria-label="Choose your role">
+  <div class="scr-scroll" style="display:flex;flex-direction:column;justify-content:center;padding:24px 20px 40px;min-height:100%;max-width:520px;margin:0 auto;width:100%;">
+    <div class="t-display" style="font-size:30px;color:var(--walnut);text-align:center;margin-bottom:6px;">How can<br/>Go Coolie help?</div>
+    <div style="font-size:13px;color:var(--mid);text-align:center;margin-bottom:32px;">Choose your role to get started</div>
+
+    <div role="button" tabindex="0" onclick="navigate('login')" onkeypress="if(event.key==='Enter')navigate('login')"
+      style="background:var(--white);border:2px solid var(--gold);border-radius:22px;padding:24px;margin-bottom:14px;cursor:pointer;display:flex;align-items:center;gap:18px;transition:all 0.2s;animation:fadeUp 0.5s 0.1s both;"
+      onmouseover="this.style.background='var(--gold-l)'" onmouseout="this.style.background='var(--white)'"
+      aria-label="I need a service">
+      <div style="width:64px;height:64px;background:var(--gold-l);border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:30px;flex-shrink:0;">🏠</div>
+      <div style="flex:1;">
+        <div style="font-size:17px;font-weight:700;color:var(--charcoal);margin-bottom:4px;">I need a service</div>
+        <div style="font-size:12px;color:var(--mid);line-height:1.5;">Book trusted workers for AC repair, cleaning, plumbing & more</div>
+      </div>
+      <div style="font-size:22px;color:var(--gold);">›</div>
+    </div>
+
+    <div role="button" tabindex="0" onclick="setMode('worker',false);navigate('wreg1')" onkeypress="if(event.key==='Enter'){setMode('worker',false);navigate('wreg1')}"
+      style="background:var(--white);border:2px solid var(--sage);border-radius:22px;padding:24px;cursor:pointer;display:flex;align-items:center;gap:18px;transition:all 0.2s;animation:fadeUp 0.5s 0.22s both;"
+      onmouseover="this.style.background='var(--sage-l)'" onmouseout="this.style.background='var(--white)'"
+      aria-label="I provide a service">
+      <div style="width:64px;height:64px;background:var(--sage-l);border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:30px;flex-shrink:0;">🔧</div>
+      <div style="flex:1;">
+        <div style="font-size:17px;font-weight:700;color:var(--charcoal);margin-bottom:4px;">I provide a service</div>
+        <div style="font-size:12px;color:var(--mid);line-height:1.5;">Register as a verified worker, get job requests & earn money</div>
+      </div>
+      <div style="font-size:22px;color:var(--sage);">›</div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ LOGIN ═══ -->
+<section class="screen" id="scr-login" aria-label="Login">
+  <div class="scr-scroll" style="display:flex;flex-direction:column;justify-content:center;padding:24px;min-height:100%;max-width:480px;margin:0 auto;width:100%;">
+    <button class="back-btn" style="margin-bottom:24px;" onclick="navigate('role')" aria-label="Go back"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg></button>
+    <div class="t-display" style="font-size:28px;color:var(--walnut);margin-bottom:4px;">Welcome back</div>
+    <div style="font-size:13px;color:var(--mid);margin-bottom:28px;">Enter your phone number to continue</div>
+
+    <div class="inp-grp" id="phone-grp">
+      <div class="inp-lbl">Phone Number</div>
+      <div style="display:flex;gap:10px;">
+        <div style="background:var(--white);border:1.5px solid var(--border);border-radius:var(--radius-md);padding:13px 14px;font-size:14px;font-weight:600;color:var(--charcoal);flex-shrink:0;cursor:pointer;" onclick="toast('Country selector coming soon','info')">🇮🇳 +91</div>
+        <input class="inp" id="phone-inp" placeholder="98765 43210" type="tel" maxlength="10" aria-label="Phone number" oninput="this.value=this.value.replace(/\D/g,'');validatePhone()"/>
+      </div>
+      <div class="inp-err" id="phone-err">Please enter a valid 10-digit number</div>
+    </div>
+
+    <button class="btn btn-gold" onclick="doLogin()" id="login-btn" style="margin-bottom:20px;">Send OTP</button>
+
+    <div class="divider-label" style="margin-bottom:20px;">or continue with</div>
+
+    <button class="btn btn-ghost" onclick="googleLogin()" style="margin-bottom:24px;">
+      <span style="font-size:18px;font-weight:900;color:#4285F4;">G</span> Continue with Google
+    </button>
+
+    <div style="text-align:center;font-size:12px;color:var(--muted);">By continuing you agree to our <span style="color:var(--gold);font-weight:700;cursor:pointer;">Terms</span> & <span style="color:var(--gold);font-weight:700;cursor:pointer;">Privacy Policy</span></div>
+  </div>
+</section>
+
+<!-- ═══ OTP ═══ -->
+<section class="screen" id="scr-otp" aria-label="OTP Verification">
+  <div class="scr-scroll" style="display:flex;flex-direction:column;justify-content:center;padding:24px;min-height:100%;max-width:480px;margin:0 auto;width:100%;">
+    <button class="back-btn" style="margin-bottom:24px;" onclick="navigate('login')" aria-label="Go back"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg></button>
+    <div style="font-size:40px;text-align:center;margin-bottom:16px;">📱</div>
+    <div class="t-display" style="font-size:26px;color:var(--walnut);text-align:center;margin-bottom:6px;">Verify your number</div>
+    <div style="font-size:13px;color:var(--mid);text-align:center;margin-bottom:28px;">OTP sent to +91 <span id="otp-phone">98765 43210</span></div>
+
+    <!-- Real OTP inputs with auto-advance -->
+    <style>
+      .otp-input{
+        width:52px;height:58px;
+        background:var(--white);
+        border:2px solid var(--border);
+        border-radius:14px;
+        font-size:22px;font-weight:700;
+        font-family:var(--font-mono);
+        color:var(--charcoal);
+        text-align:center;
+        caret-color:var(--gold);
+        outline:none;
+        transition:border-color 0.2s,box-shadow 0.2s;
+        -webkit-appearance:none;
+        appearance:none;
+      }
+      .otp-input:focus{
+        border-color:var(--gold);
+        box-shadow:0 0 0 3px rgba(200,135,42,0.15);
+      }
+      .otp-input.filled{
+        border-color:var(--gold);
+        background:var(--gold-l);
+      }
+    </style>
+    <div style="display:flex;gap:10px;justify-content:center;margin-bottom:10px;" role="group" aria-label="OTP input" id="otp-box">
+      <input class="otp-input" id="otp0" type="tel" inputmode="numeric" maxlength="1" pattern="[0-9]" autocomplete="one-time-code" aria-label="OTP digit 1"/>
+      <input class="otp-input" id="otp1" type="tel" inputmode="numeric" maxlength="1" pattern="[0-9]" aria-label="OTP digit 2"/>
+      <input class="otp-input" id="otp2" type="tel" inputmode="numeric" maxlength="1" pattern="[0-9]" aria-label="OTP digit 3"/>
+      <input class="otp-input" id="otp3" type="tel" inputmode="numeric" maxlength="1" pattern="[0-9]" aria-label="OTP digit 4"/>
+      <input class="otp-input" id="otp4" type="tel" inputmode="numeric" maxlength="1" pattern="[0-9]" aria-label="OTP digit 5"/>
+      <input class="otp-input" id="otp5" type="tel" inputmode="numeric" maxlength="1" pattern="[0-9]" aria-label="OTP digit 6"/>
+    </div>
+    <div style="text-align:center;font-size:12px;color:var(--mid);margin-bottom:24px;">Resend in <span id="otp-timer" style="font-weight:700;color:var(--gold);">00:28</span></div>
+    <button class="btn btn-gold" onclick="doVerify()" style="max-width:480px;" id="otp-verify-btn" disabled>Verify & Continue</button>
+    <div style="text-align:center;margin-top:14px;font-size:13px;color:var(--mid);">Didn't get OTP? <span style="color:var(--gold);font-weight:700;cursor:pointer;" onclick="resendOtp()">Resend</span></div>
+  </div>
+</section>
+
+<!-- ═══ HOME ═══ -->
+<section class="screen" id="scr-home" aria-label="Home">
+  <div class="scr-scroll">
+    <!-- Hero -->
+    <div class="home-hero">
+      <div class="loc-pill" onclick="openSheet()" style="margin-bottom:14px;" role="button" aria-label="Current location">
+        <div class="loc-dot" style="animation:pulseDot 2s infinite;"></div>
+        <div style="flex:1;font-size:12px;font-weight:600;color:var(--charcoal);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">14, Anna Nagar West, Chennai</div>
+        <div style="font-size:10px;font-weight:700;color:var(--gold);">Change</div>
+      </div>
+      <div class="greeting-line">Good morning, Ravi 👋</div>
+      <div class="greeting-sub">What needs fixing today?</div>
+      <div class="search-trigger" onclick="navigate('sreq')" role="button" aria-label="Search for services">
+        <div class="search-icon-box"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg></div>
+        <div style="font-size:13px;color:var(--muted);">Describe what you need...</div>
+        <div style="margin-left:auto;font-size:16px;">🎤</div>
+      </div>
+    </div>
+
+    <!-- Services -->
+    <div class="section-wrap">
+      <div class="section-hdr"><div class="slbl">Services</div></div>
+      <div class="chip-row" role="list" aria-label="Service categories">
+        <div class="chip sel" role="listitem" onclick="setService('ac');navigate('sreq')" aria-label="AC Repair"><div class="chip-ic">❄️</div><div class="chip-lb">AC Repair</div></div>
+        <div class="chip" role="listitem" onclick="setService('clean');navigate('sreq')"><div class="chip-ic">🧹</div><div class="chip-lb">Cleaning</div></div>
+        <div class="chip" role="listitem" onclick="setService('plumb');navigate('sreq')"><div class="chip-ic">🔧</div><div class="chip-lb">Plumbing</div></div>
+        <div class="chip" role="listitem" onclick="setService('elec');navigate('sreq')"><div class="chip-ic">⚡</div><div class="chip-lb">Electrical</div></div>
+        <div class="chip" role="listitem" onclick="setService('wash');navigate('sreq')"><div class="chip-ic">🫧</div><div class="chip-lb">Washing M.</div></div>
+        <div class="chip" role="listitem" onclick="setService('carp');navigate('sreq')"><div class="chip-ic">🪚</div><div class="chip-lb">Carpentry</div></div>
+        <div class="chip" role="listitem" onclick="setService('paint');navigate('sreq')"><div class="chip-ic">🎨</div><div class="chip-lb">Painting</div></div>
+        <div class="chip" role="listitem" onclick="setService('pest');navigate('sreq')"><div class="chip-ic">🐛</div><div class="chip-lb">Pest Ctrl</div></div>
+      </div>
+    </div>
+
+    <!-- Active booking banner -->
+    <div class="section-wrap" style="padding-top:0;">
+      <div style="background:linear-gradient(135deg,var(--sage-d),var(--sage));border-radius:var(--radius-xl);padding:14px 16px;color:#fff;display:flex;align-items:center;gap:14px;cursor:pointer;margin-bottom:14px;" onclick="navigate('inprog')" role="button">
+        <div style="width:44px;height:44px;background:rgba(255,255,255,0.2);border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;">🔧</div>
+        <div style="flex:1;"><div style="font-size:14px;font-weight:700;">AC Repair in Progress</div><div style="font-size:11px;opacity:0.7;margin-top:2px;">Rajesh Kumar · Track live →</div></div>
+        <div style="width:10px;height:10px;background:#86efac;border-radius:50%;animation:pulseGreen 1.5s infinite;flex-shrink:0;"></div>
+      </div>
+
+      <div class="section-hdr"><div class="slbl">Available Near You</div><div class="see-all" onclick="navigate('wlist')">See all</div></div>
+      <div class="desktop-grid-2">
+        <div class="wcard" onclick="navigate('wlist')" role="button" aria-label="View Rajesh Kumar">
+          <div class="wcard-top">
+            <div class="wavatar">👨‍🔧<div class="dot-on" style="position:absolute;bottom:-2px;right:-2px;"></div></div>
+            <div style="flex:1;"><div style="font-size:14px;font-weight:700;color:var(--charcoal);">Rajesh Kumar</div><div style="font-size:11px;color:var(--mid);margin:2px 0;">AC Specialist · 5 yrs</div><div><span class="stars" style="font-size:12px;">★★★★★</span><span style="font-size:11px;color:var(--mid);"> 4.9 (128)</span></div><span class="verified">✓ Verified</span></div>
+          </div>
+          <div class="wstats"><div><div class="wstat-val">1.2km</div><div class="wstat-lb">Distance</div></div><div><div class="wstat-val">8min</div><div class="wstat-lb">Arrival</div></div><div><div class="wstat-val">₹350</div><div class="wstat-lb">Per Hour</div></div></div>
+          <button class="btn btn-gold btn-sm">Book Now →</button>
+        </div>
+        <div class="wcard" onclick="navigate('wlist')" role="button" aria-label="View Priya Selvam">
+          <div class="wcard-top">
+            <div class="wavatar">👩‍🔧<div class="dot-on" style="position:absolute;bottom:-2px;right:-2px;"></div></div>
+            <div style="flex:1;"><div style="font-size:14px;font-weight:700;color:var(--charcoal);">Priya Selvam</div><div style="font-size:11px;color:var(--mid);margin:2px 0;">Plumber & Electrician</div><div><span class="stars" style="font-size:12px;">★★★★</span><span style="font-size:11px;color:var(--mid);"> 4.7 (89)</span></div><span class="verified">✓ Verified</span></div>
+          </div>
+          <div class="wstats"><div><div class="wstat-val">0.8km</div><div class="wstat-lb">Distance</div></div><div><div class="wstat-val">5min</div><div class="wstat-lb">Arrival</div></div><div><div class="wstat-val">₹280</div><div class="wstat-lb">Per Hour</div></div></div>
+          <button class="btn btn-gold btn-sm">Book Now →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Past bookings quick-rebook -->
+    <div class="section-wrap" style="padding-top:0;padding-bottom:90px;">
+      <div class="section-hdr"><div class="slbl">Book Again</div><div class="see-all" onclick="navigate('bookings')">All history</div></div>
+      <div class="chip-row">
+        <div class="card-sm" style="flex-shrink:0;width:140px;cursor:pointer;" onclick="setService('clean');navigate('sreq')">
+          <div style="font-size:20px;margin-bottom:6px;">🧹</div>
+          <div style="font-size:12px;font-weight:700;">House Cleaning</div>
+          <div style="font-size:10px;color:var(--mid);margin-top:2px;">28 Apr · ₹480</div>
+        </div>
+        <div class="card-sm" style="flex-shrink:0;width:140px;cursor:pointer;" onclick="setService('plumb');navigate('sreq')">
+          <div style="font-size:20px;margin-bottom:6px;">🔧</div>
+          <div style="font-size:12px;font-weight:700;">Plumbing Fix</div>
+          <div style="font-size:10px;color:var(--mid);margin-top:2px;">15 Apr · ₹320</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ SERVICE REQUEST ═══ -->
+<section class="screen" id="scr-sreq" aria-label="Service Request">
+  <div class="scr-hdr">
+    <button class="back-btn" onclick="navigate('home')" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg></button>
+    <div class="scr-hdr-title" id="sreq-title">AC Repair Request</div>
+  </div>
+  <div class="scr-scroll" style="padding:16px 18px 40px;max-width:640px;margin:0 auto;width:100%;">
+    <div style="display:inline-flex;align-items:center;gap:8px;background:var(--gold-l);border:1.5px solid var(--gold-m);border-radius:24px;padding:8px 16px;margin-bottom:18px;">
+      <span id="sreq-icon" style="font-size:18px;">❄️</span>
+      <span id="sreq-badge" style="font-size:13px;font-weight:700;color:var(--walnut);">AC Repair</span>
+    </div>
+    <div class="inp-grp" id="prob-grp">
+      <div class="inp-lbl">Describe your problem *</div>
+      <textarea class="inp" id="prob-inp" placeholder="e.g. AC is not cooling properly, making a loud noise since yesterday..." aria-label="Problem description" oninput="validateProblem()"></textarea>
+      <div class="inp-err" id="prob-err">Please describe your problem</div>
+    </div>
+    <div class="inp-grp">
+      <div class="inp-lbl">When do you need it? *</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;" id="time-opts">
+        <div onclick="selectTimeOpt(this,'now')" style="background:var(--gold);border:2px solid var(--gold);border-radius:var(--radius-md);padding:14px;text-align:center;cursor:pointer;transition:all 0.2s;" data-val="now">
+          <div style="font-size:22px;margin-bottom:4px;">⚡</div>
+          <div style="font-size:13px;font-weight:700;color:#fff;">Now</div>
+          <div style="font-size:10px;color:rgba(255,255,255,0.7);">ASAP</div>
+        </div>
+        <div onclick="selectTimeOpt(this,'schedule')" style="background:var(--white);border:2px solid var(--border);border-radius:var(--radius-md);padding:14px;text-align:center;cursor:pointer;transition:all 0.2s;" data-val="schedule">
+          <div style="font-size:22px;margin-bottom:4px;">📅</div>
+          <div style="font-size:13px;font-weight:700;color:var(--charcoal);">Schedule</div>
+          <div style="font-size:10px;color:var(--muted);">Pick time</div>
+        </div>
+      </div>
+    </div>
+    <div class="inp-grp" id="schedule-row" style="display:none;">
+      <div class="inp-lbl">Pick Date & Time</div>
+      <input class="inp" type="datetime-local" aria-label="Scheduled date and time"/>
+    </div>
+    <div class="inp-grp" id="loc-grp">
+      <div class="inp-lbl">Service Location *</div>
+      <input class="inp" id="loc-inp" value="14, Anna Nagar West, Chennai 600040" aria-label="Service location" oninput="validateLoc()"/>
+      <div class="inp-err" id="loc-err">Please enter your location</div>
+    </div>
+    <div class="inp-grp">
+      <div class="inp-lbl">Additional Notes</div>
+      <input class="inp" placeholder="e.g. 2nd floor, AC model Samsung 1.5T, call before arriving..." aria-label="Additional notes"/>
+    </div>
+    <button class="btn btn-gold" onclick="doSearch()" id="find-btn">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+      Find Workers Near Me
+    </button>
+  </div>
+</section>
+
+<!-- ═══ SEARCHING ═══ -->
+<section class="screen dark-screen" id="scr-searching" aria-label="Searching for workers" aria-live="polite">
+  <div class="scr-scroll" style="background:var(--dark-bg);">
+    <div class="dark-wrap">
+      <div class="pulse-rings" style="margin-bottom:28px;">
+        <div class="pulse-ring" style="width:60px;height:60px;top:55px;left:55px;animation-delay:0s;"></div>
+        <div class="pulse-ring" style="width:90px;height:90px;top:40px;left:40px;animation-delay:0.4s;"></div>
+        <div class="pulse-ring" style="width:120px;height:120px;top:25px;left:25px;animation-delay:0.8s;"></div>
+        <div class="pulse-ring" style="width:150px;height:150px;top:10px;left:10px;animation-delay:1.2s;"></div>
+        <div class="pulse-center" id="s-center">❄️</div>
+      </div>
+      <div class="t-display" style="font-size:22px;color:#fff;text-align:center;margin-bottom:6px;" id="s-stage">Finding workers...</div>
+      <div style="font-size:13px;color:rgba(255,255,255,0.45);text-align:center;margin-bottom:28px;" id="s-sub">Scanning 2.5 km around you</div>
+      <div style="display:flex;gap:8px;justify-content:center;margin-bottom:32px;">
+        <div id="sd0" style="width:24px;height:8px;background:var(--gold);border-radius:4px;transition:all 0.4s;"></div>
+        <div id="sd1" style="width:8px;height:8px;background:rgba(255,255,255,0.2);border-radius:50%;transition:all 0.4s;"></div>
+        <div id="sd2" style="width:8px;height:8px;background:rgba(255,255,255,0.2);border-radius:50%;transition:all 0.4s;"></div>
+      </div>
+      <div style="width:100%;max-width:360px;">
+        <div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,0.07);"><div style="width:34px;height:34px;background:rgba(74,124,89,0.3);border-radius:10px;display:flex;align-items:center;justify-content:center;">✅</div><div style="font-size:13px;color:rgba(255,255,255,0.7);">Location verified</div><div style="margin-left:auto;font-size:11px;font-weight:700;color:var(--sage);">Done</div></div>
+        <div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,0.07);"><div id="si1-ic" style="width:34px;height:34px;background:rgba(200,135,42,0.2);border-radius:10px;display:flex;align-items:center;justify-content:center;animation:glowStep 1s infinite;">🔍</div><div style="font-size:13px;color:rgba(255,255,255,0.7);">Finding workers nearby</div><div style="margin-left:auto;font-size:11px;font-weight:700;color:var(--gold-m);" id="si1-st">Searching...</div></div>
+        <div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,0.07);"><div id="si2-ic" style="width:34px;height:34px;background:rgba(255,255,255,0.05);border-radius:10px;display:flex;align-items:center;justify-content:center;">📡</div><div style="font-size:13px;color:rgba(255,255,255,0.7);">Checking availability</div><div style="margin-left:auto;font-size:11px;font-weight:700;color:rgba(255,255,255,0.25);" id="si2-st">Waiting</div></div>
+        <div style="display:flex;align-items:center;gap:12px;padding:10px 0;"><div id="si3-ic" style="width:34px;height:34px;background:rgba(255,255,255,0.05);border-radius:10px;display:flex;align-items:center;justify-content:center;">🎉</div><div style="font-size:13px;color:rgba(255,255,255,0.7);">Workers found!</div><div style="margin-left:auto;font-size:11px;font-weight:700;color:rgba(255,255,255,0.25);" id="si3-st">—</div></div>
+      </div>
+      <button class="btn btn-ghost btn-sm" style="width:auto;margin-top:28px;color:rgba(255,255,255,0.4);background:transparent;border-color:rgba(255,255,255,0.15);" onclick="navigate('sreq')">Cancel Search</button>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ WORKERS LIST ═══ -->
+<section class="screen" id="scr-wlist" aria-label="Available Workers">
+  <div style="background:linear-gradient(135deg,var(--walnut),#3A2010);padding:54px 18px 20px;flex-shrink:0;">
+    <div class="t-display" style="font-size:22px;color:#fff;margin-bottom:4px;">Workers Found Nearby</div>
+    <div style="font-size:12px;color:rgba(255,255,255,0.6);margin-bottom:10px;" id="wl-ctx">AC Repair · Anna Nagar West</div>
+    <div style="display:flex;align-items:center;gap:12px;">
+      <div style="display:inline-flex;align-items:center;gap:7px;background:rgba(200,135,42,0.2);border:1px solid rgba(200,135,42,0.4);border-radius:20px;padding:5px 14px;">
+        <div style="width:7px;height:7px;background:#22C55E;border-radius:50%;animation:pulseGreen 1.5s infinite;"></div>
+        <span style="font-family:var(--font-mono);font-size:13px;color:var(--gold-m);">5</span>
+        <span style="font-size:11px;color:rgba(255,255,255,0.55);">workers available now</span>
+      </div>
+      <div style="margin-left:auto;display:flex;gap:8px;">
+        <button class="btn-xs btn-ghost btn-auto" onclick="toast('Sorting by distance','info')">📍 Nearest</button>
+      </div>
+    </div>
+  </div>
+  <div class="scr-scroll" style="padding:14px 16px 90px;">
+    <div class="desktop-grid-2">
+      <div class="wcard" onclick="doConnect('Rajesh Kumar','👨‍🔧','AC Specialist','4.9','₹350/hr','1.2 km','8 min')" role="button">
+        <div style="position:absolute;top:12px;right:12px;"><span class="badge badge-gold">⭐ Top Rated</span></div>
+        <div class="wcard-top">
+          <div class="wavatar">👨‍🔧<div class="dot-on" style="position:absolute;bottom:-2px;right:-2px;"></div></div>
+          <div><div style="font-size:15px;font-weight:700;color:var(--charcoal);">Rajesh Kumar</div><div style="font-size:11px;color:var(--mid);margin:2px 0;">AC Specialist · 5 yrs</div><div><span class="stars">★★★★★</span><span style="font-size:11px;color:var(--mid);"> 4.9 (128 jobs)</span></div><span class="verified">✓ Verified</span></div>
+        </div>
+        <div class="wstats"><div><div class="wstat-val">1.2km</div><div class="wstat-lb">Distance</div></div><div><div class="wstat-val">8min</div><div class="wstat-lb">Arrival</div></div><div><div class="wstat-val">₹350</div><div class="wstat-lb">Per Hour</div></div></div>
+        <button class="btn btn-gold btn-sm">Connect Now →</button>
+      </div>
+      <div class="wcard" onclick="doConnect('Suresh Mohan','🧔‍♂️','AC & HVAC Tech','4.7','₹300/hr','2.1 km','12 min')" role="button">
+        <div class="wcard-top">
+          <div class="wavatar">🧔‍♂️<div class="dot-busy" style="position:absolute;bottom:-2px;right:-2px;"></div></div>
+          <div><div style="font-size:15px;font-weight:700;color:var(--charcoal);">Suresh Mohan</div><div style="font-size:11px;color:var(--mid);margin:2px 0;">AC & HVAC Tech · 3 yrs</div><div><span class="stars">★★★★</span><span style="font-size:11px;color:var(--mid);"> 4.7 (89 jobs)</span></div><span class="verified">✓ Verified</span></div>
+        </div>
+        <div class="wstats"><div><div class="wstat-val">2.1km</div><div class="wstat-lb">Distance</div></div><div><div class="wstat-val">12min</div><div class="wstat-lb">Arrival</div></div><div><div class="wstat-val">₹300</div><div class="wstat-lb">Per Hour</div></div></div>
+        <button class="btn btn-gold btn-sm">Connect Now →</button>
+      </div>
+      <div class="wcard" onclick="doConnect('Arjun Das','👱‍♂️','Appliance Tech','4.6','₹280/hr','3.4 km','18 min')" role="button">
+        <div class="wcard-top">
+          <div class="wavatar">👱‍♂️<div class="dot-on" style="position:absolute;bottom:-2px;right:-2px;"></div></div>
+          <div><div style="font-size:15px;font-weight:700;color:var(--charcoal);">Arjun Das</div><div style="font-size:11px;color:var(--mid);margin:2px 0;">Appliance Tech · 2 yrs</div><div><span class="stars">★★★★</span><span style="font-size:11px;color:var(--mid);"> 4.6 (56 jobs)</span></div><span class="verified">✓ Verified</span></div>
+        </div>
+        <div class="wstats"><div><div class="wstat-val">3.4km</div><div class="wstat-lb">Distance</div></div><div><div class="wstat-val">18min</div><div class="wstat-lb">Arrival</div></div><div><div class="wstat-val">₹280</div><div class="wstat-lb">Per Hour</div></div></div>
+        <button class="btn btn-gold btn-sm">Connect Now →</button>
+      </div>
+      <div class="wcard" onclick="doConnect('Karthik Raj','🧑‍🔧','Multi-Skilled','4.5','₹250/hr','4.2 km','22 min')" role="button">
+        <div class="wcard-top">
+          <div class="wavatar">🧑‍🔧<div class="dot-on" style="position:absolute;bottom:-2px;right:-2px;"></div></div>
+          <div><div style="font-size:15px;font-weight:700;color:var(--charcoal);">Karthik Raj</div><div style="font-size:11px;color:var(--mid);margin:2px 0;">Multi-Skilled · 4 yrs</div><div><span class="stars">★★★★</span><span style="font-size:11px;color:var(--mid);"> 4.5 (204 jobs)</span></div><span class="verified">✓ Verified</span></div>
+        </div>
+        <div class="wstats"><div><div class="wstat-val">4.2km</div><div class="wstat-lb">Distance</div></div><div><div class="wstat-val">22min</div><div class="wstat-lb">Arrival</div></div><div><div class="wstat-val">₹250</div><div class="wstat-lb">Per Hour</div></div></div>
+        <button class="btn btn-gold btn-sm">Connect Now →</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ CONNECTING ═══ -->
+<section class="screen dark-screen" id="scr-connecting" aria-label="Connecting to worker" aria-live="polite">
+  <div class="scr-scroll" style="background:var(--dark-bg);">
+    <div class="dark-wrap">
+      <!-- Connecting state -->
+      <div id="conn-s1" style="width:100%;display:flex;flex-direction:column;align-items:center;max-width:360px;">
+        <div style="display:flex;align-items:center;gap:18px;margin-bottom:24px;">
+          <div style="width:64px;height:64px;border-radius:18px;background:rgba(200,135,42,0.15);border:2px solid var(--gold-m);display:flex;align-items:center;justify-content:center;font-size:28px;">🏠</div>
+          <div class="conn-dots" id="conn-dots">
+            <div class="conn-dot" style="animation-delay:0s;"></div>
+            <div class="conn-dot" style="animation-delay:0.2s;"></div>
+            <div class="conn-dot" style="animation-delay:0.4s;"></div>
+            <div class="conn-dot" style="animation-delay:0.6s;"></div>
+            <div class="conn-dot" style="animation-delay:0.8s;"></div>
+          </div>
+          <div style="width:64px;height:64px;border-radius:18px;background:rgba(74,124,89,0.15);border:2px solid var(--sage);display:flex;align-items:center;justify-content:center;font-size:28px;" id="c-wicon">👨‍🔧</div>
+        </div>
+        <div class="t-display" style="font-size:22px;color:#fff;margin-bottom:6px;">Sending Request...</div>
+        <div style="font-size:13px;color:rgba(255,255,255,0.4);margin-bottom:24px;">Waiting for worker to accept</div>
+        <div style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);border-radius:18px;padding:16px;width:100%;margin-bottom:16px;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div style="width:48px;height:48px;border-radius:13px;background:rgba(200,135,42,0.15);display:flex;align-items:center;justify-content:center;font-size:22px;" id="c-av">👨‍🔧</div>
+            <div style="flex:1;"><div style="font-size:15px;font-weight:700;color:#fff;" id="c-nm">Rajesh Kumar</div><div style="font-size:12px;color:rgba(255,255,255,0.4);" id="c-mt">AC Specialist · ★ 4.9</div></div>
+            <div style="text-align:right;"><div style="font-family:var(--font-mono);font-size:16px;font-weight:500;color:var(--gold-m);" id="c-rt">₹350/hr</div><div style="font-size:10px;color:rgba(255,255,255,0.3);">Est. rate</div></div>
+          </div>
+        </div>
+        <div style="font-size:11px;color:rgba(255,255,255,0.3);margin-bottom:20px;text-align:center;">Payment settled directly with worker · Go Coolie takes no commission</div>
+        <button class="btn btn-sm" style="background:rgba(255,255,255,0.06);color:rgba(255,255,255,0.4);border:1px solid rgba(255,255,255,0.1);width:auto;" onclick="navigate('wlist')">Cancel Request</button>
+      </div>
+      <!-- Connected state -->
+      <div id="conn-s2" style="width:100%;display:none;flex-direction:column;align-items:center;max-width:360px;">
+        <div style="background:rgba(74,124,89,0.2);border:1.5px solid var(--sage);border-radius:24px;padding:7px 18px;display:inline-flex;align-items:center;gap:7px;margin-bottom:18px;">
+          <div style="width:8px;height:8px;background:var(--sage);border-radius:50%;animation:pulseGreen 1.5s infinite;"></div>
+          <span style="font-size:12px;font-weight:700;color:var(--sage);">Worker Accepted!</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:18px;margin-bottom:20px;">
+          <div style="width:64px;height:64px;border-radius:18px;background:rgba(74,124,89,0.15);border:2px solid var(--sage);display:flex;align-items:center;justify-content:center;font-size:28px;">🏠</div>
+          <div class="conn-dots" style="filter:hue-rotate(80deg);"></div>
+          <div style="width:64px;height:64px;border-radius:18px;background:rgba(74,124,89,0.2);border:2px solid var(--sage);display:flex;align-items:center;justify-content:center;font-size:28px;" id="c2-wi">👨‍🔧</div>
+        </div>
+        <div class="t-display" style="font-size:22px;color:#fff;margin-bottom:4px;" id="c2-msg">Rajesh is on his way! 🎉</div>
+        <div style="font-size:13px;color:rgba(255,255,255,0.4);margin-bottom:20px;" id="c2-eta">Arriving in ~8 minutes</div>
+        <div style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);border-radius:18px;padding:16px;width:100%;margin-bottom:16px;">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
+            <div style="width:46px;height:46px;border-radius:13px;background:rgba(200,135,42,0.15);display:flex;align-items:center;justify-content:center;font-size:20px;" id="c2-av">👨‍🔧</div>
+            <div style="flex:1;"><div style="font-size:15px;font-weight:700;color:#fff;" id="c2-nm">Rajesh Kumar</div><div style="font-size:12px;color:rgba(255,255,255,0.4);" id="c2-mt">AC Specialist</div></div>
+            <div style="font-family:var(--font-mono);font-size:14px;color:var(--gold-m);" id="c2-rt">₹350/hr</div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button class="btn btn-sage btn-sm" onclick="toast('Calling worker...','success')">📞 Call Worker</button>
+            <button class="btn btn-sm" style="background:rgba(255,255,255,0.1);color:#fff;border:none;" onclick="toast('Opening chat','info')">💬 Message</button>
+          </div>
+        </div>
+        <button class="btn btn-gold" onclick="navigate('tracking')">📍 Track Live Location →</button>
+        <button class="btn btn-sm" style="background:transparent;color:rgba(255,255,255,0.3);border:none;margin-top:10px;" onclick="navigate('home')">← Back to Home</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ TRACKING ═══ -->
+<section class="screen" id="scr-tracking" aria-label="Job tracking">
+  <div class="scr-scroll">
+    <div style="background:linear-gradient(135deg,#D4E8C2,#C2D9E8,#E8DCC2);height:240px;position:relative;flex-shrink:0;">
+      <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--mid);opacity:0.5;">📍 Live Map</div>
+      <div style="position:absolute;top:40%;left:62%;font-size:30px;">🚶</div>
+      <div style="position:absolute;top:68%;left:32%;font-size:22px;">🏠</div>
+      <div style="position:absolute;top:42%;left:33%;width:120px;height:2px;background:var(--gold);transform:rotate(18deg);border-radius:2px;"></div>
+      <div style="position:absolute;top:12px;left:12px;right:12px;background:rgba(255,255,255,0.95);border-radius:14px;padding:10px 14px;display:flex;align-items:center;gap:10px;backdrop-filter:blur(4px);">
+        <span style="font-size:20px;">⬆️</span>
+        <div><div style="font-size:13px;font-weight:700;" id="trk-name">Rajesh Kumar</div><div style="font-size:11px;color:var(--mid);">En Route to your location</div></div>
+        <div style="margin-left:auto;text-align:center;background:var(--gold-l);border-radius:10px;padding:6px 10px;"><div style="font-family:var(--font-mono);font-size:16px;font-weight:600;color:var(--gold);">8</div><div style="font-size:9px;color:var(--mid);">MIN</div></div>
+      </div>
+    </div>
+    <div style="padding:16px 18px 90px;max-width:640px;margin:0 auto;width:100%;">
+      <div class="card" style="margin-bottom:14px;">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
+          <div style="width:46px;height:46px;border-radius:12px;background:var(--gold-l);display:flex;align-items:center;justify-content:center;font-size:20px;">👨‍🔧</div>
+          <div style="flex:1;"><div style="font-size:14px;font-weight:700;" id="trk-nm2">Rajesh Kumar</div><div style="font-size:11px;color:var(--mid);">On his way</div></div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <button class="btn btn-sage btn-sm" onclick="toast('Calling worker...','success')">📞 Call</button>
+          <button class="btn btn-outline btn-sm" onclick="toast('Opening chat','info')">💬 Message</button>
+        </div>
+      </div>
+      <div class="slbl" style="margin-bottom:10px;">Job Status</div>
+      <div class="card">
+        <div class="tst"><div class="tst-ic tst-done">✅</div><div><div style="font-size:13px;font-weight:700;color:var(--charcoal);">Request Accepted</div><div style="font-size:11px;color:var(--mid);">9:46 AM</div></div></div>
+        <div class="tst-line done"></div>
+        <div class="tst"><div class="tst-ic tst-cur">🚶</div><div><div style="font-size:13px;font-weight:700;color:var(--gold);">Worker En Route</div><div style="font-size:11px;color:var(--mid);">~8 min away</div></div></div>
+        <div class="tst-line"></div>
+        <div class="tst"><div class="tst-ic tst-wait">📍</div><div><div style="font-size:13px;color:var(--muted);">Worker Arrived</div></div></div>
+        <div class="tst-line"></div>
+        <div class="tst"><div class="tst-ic tst-wait">🔧</div><div><div style="font-size:13px;color:var(--muted);">Work In Progress</div></div></div>
+        <div class="tst-line"></div>
+        <div class="tst"><div class="tst-ic tst-wait">🎉</div><div><div style="font-size:13px;color:var(--muted);">Job Complete</div></div></div>
+      </div>
+      <button class="btn btn-gold" style="margin-top:14px;" onclick="navigate('inprog')">→ Worker Arrived (Simulate Next)</button>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ IN PROGRESS ═══ -->
+<section class="screen" id="scr-inprog" aria-label="Job in progress">
+  <div class="scr-scroll">
+    <div style="background:linear-gradient(135deg,var(--sage-d),var(--sage));padding:54px 20px 24px;text-align:center;flex-shrink:0;">
+      <div style="font-size:40px;margin-bottom:10px;">🔧</div>
+      <div class="t-display" style="font-size:22px;color:#fff;margin-bottom:4px;">Work In Progress</div>
+      <div style="font-size:12px;color:rgba(255,255,255,0.65);margin-bottom:14px;">Rajesh is fixing your AC</div>
+      <div style="background:rgba(255,255,255,0.15);border-radius:14px;padding:12px 24px;display:inline-flex;gap:20px;">
+        <div style="text-align:center;"><div style="font-family:var(--font-mono);font-size:20px;font-weight:600;color:#fff;" id="job-timer">00:45</div><div style="font-size:10px;color:rgba(255,255,255,0.6);">Elapsed</div></div>
+        <div style="width:1px;background:rgba(255,255,255,0.2);"></div>
+        <div style="text-align:center;"><div style="font-family:var(--font-mono);font-size:20px;font-weight:600;color:var(--gold-m);" id="job-amt">₹263</div><div style="font-size:10px;color:rgba(255,255,255,0.6);">Running Total</div></div>
+      </div>
+    </div>
+    <div style="padding:16px 18px 90px;max-width:640px;margin:0 auto;width:100%;">
+      <div class="card" style="margin-bottom:14px;">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
+          <div style="width:46px;height:46px;border-radius:12px;background:var(--gold-l);display:flex;align-items:center;justify-content:center;font-size:20px;">👨‍🔧</div>
+          <div style="flex:1;"><div style="font-size:14px;font-weight:700;">Rajesh Kumar</div><div style="font-size:11px;color:var(--sage);font-weight:600;">Currently at your location</div></div>
+          <button class="btn btn-sage btn-sm btn-auto" onclick="toast('Calling Rajesh...','success')">📞 Call</button>
+        </div>
+        <div style="background:var(--parchment);border-radius:var(--radius-md);padding:12px;">
+          <div class="slbl" style="margin-bottom:8px;">Rate Breakdown</div>
+          <div class="info-row"><div class="info-key">Labour (0h 45m @ ₹350/hr)</div><div class="info-val">₹263</div></div>
+          <div style="display:flex;justify-content:space-between;padding-top:8px;"><div style="font-size:14px;font-weight:700;color:var(--charcoal);">Subtotal so far</div><div style="font-size:14px;font-weight:700;color:var(--gold);">₹263</div></div>
+          <div style="font-size:11px;color:var(--muted);margin-top:6px;">Parts cost (if any) will be added at completion · Pay directly to worker</div>
+        </div>
+      </div>
+      <button class="btn btn-gold" onclick="navigate('done')">✓ Mark as Complete</button>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ JOB DONE ═══ -->
+<section class="screen" id="scr-done" aria-label="Job completed">
+  <div class="scr-scroll" style="display:flex;flex-direction:column;align-items:center;padding:30px 24px 60px;max-width:520px;margin:0 auto;width:100%;">
+    <div style="width:90px;height:90px;background:var(--sage-l);border-radius:28px;display:flex;align-items:center;justify-content:center;font-size:44px;margin-bottom:20px;animation:fadeUp 0.5s ease;">✅</div>
+    <div class="t-display" style="font-size:28px;color:var(--walnut);margin-bottom:6px;text-align:center;">Job Completed!</div>
+    <div style="font-size:13px;color:var(--mid);margin-bottom:28px;">AC Repair by Rajesh Kumar</div>
+    <div class="card" style="width:100%;margin-bottom:20px;">
+      <div class="slbl" style="margin-bottom:12px;">Payment Summary</div>
+      <div class="info-row"><div class="info-key">Labour (1h 47m)</div><div class="info-val">₹625</div></div>
+      <div class="info-row"><div class="info-key">Capacitor (spare part)</div><div class="info-val">₹180</div></div>
+      <div style="display:flex;justify-content:space-between;padding-top:10px;"><div style="font-size:15px;font-weight:700;color:var(--charcoal);">Total to Pay Worker</div><div style="font-size:15px;font-weight:700;color:var(--gold);">₹805</div></div>
+      <div style="background:var(--terra-l);border-radius:var(--radius-md);padding:12px;margin-top:12px;">
+        <div style="font-size:12px;font-weight:700;color:var(--terra);">💵 Pay directly to Rajesh Kumar</div>
+        <div style="font-size:11px;color:var(--terra);opacity:0.8;margin-top:3px;">Cash or UPI: rajesh.kumar@upi · No commission charged by Go Coolie</div>
+      </div>
+    </div>
+    <button class="btn btn-gold" style="width:100%;margin-bottom:10px;" onclick="navigate('rate')">★ Rate Your Experience</button>
+    <button class="btn btn-outline" style="width:100%;" onclick="navigate('home')">Back to Home</button>
+  </div>
+</section>
+
+<!-- ═══ RATE ═══ -->
+<section class="screen" id="scr-rate" aria-label="Rate worker">
+  <div class="scr-hdr">
+    <button class="back-btn" onclick="navigate('done')" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg></button>
+    <div class="scr-hdr-title">Rate & Review</div>
+  </div>
+  <div class="scr-scroll" style="padding:24px;display:flex;flex-direction:column;align-items:center;max-width:520px;margin:0 auto;width:100%;">
+    <div style="width:72px;height:72px;border-radius:20px;background:var(--gold-l);display:flex;align-items:center;justify-content:center;font-size:32px;margin-bottom:10px;">👨‍🔧</div>
+    <div style="font-size:16px;font-weight:700;color:var(--charcoal);margin-bottom:2px;">Rajesh Kumar</div>
+    <div style="font-size:12px;color:var(--mid);margin-bottom:20px;">AC Repair · Today</div>
+    <div style="font-size:14px;color:var(--mid);margin-bottom:10px;">How was the experience?</div>
+    <div style="display:flex;gap:10px;justify-content:center;margin-bottom:6px;" role="group" aria-label="Star rating" id="stars-wrap">
+      <span onclick="setRating(1)" style="font-size:36px;cursor:pointer;opacity:0.3;transition:all 0.2s;color:var(--gold-m);" role="button" aria-label="1 star">★</span>
+      <span onclick="setRating(2)" style="font-size:36px;cursor:pointer;opacity:0.3;transition:all 0.2s;color:var(--gold-m);" role="button" aria-label="2 stars">★</span>
+      <span onclick="setRating(3)" style="font-size:36px;cursor:pointer;opacity:0.3;transition:all 0.2s;color:var(--gold-m);" role="button" aria-label="3 stars">★</span>
+      <span onclick="setRating(4)" style="font-size:36px;cursor:pointer;opacity:0.3;transition:all 0.2s;color:var(--gold-m);" role="button" aria-label="4 stars">★</span>
+      <span onclick="setRating(5)" style="font-size:36px;cursor:pointer;opacity:0.3;transition:all 0.2s;color:var(--gold-m);" role="button" aria-label="5 stars">★</span>
+    </div>
+    <div style="font-size:14px;color:var(--mid);margin-bottom:18px;" id="rating-text">Tap to rate</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:18px;" id="rate-tags">
+      <span onclick="toggleTag(this)" style="padding:8px 14px;border-radius:20px;border:1.5px solid var(--border);font-size:12px;font-weight:600;cursor:pointer;background:var(--white);transition:all 0.2s;" role="button">⚡ Fast Work</span>
+      <span onclick="toggleTag(this)" style="padding:8px 14px;border-radius:20px;border:1.5px solid var(--border);font-size:12px;font-weight:600;cursor:pointer;background:var(--white);transition:all 0.2s;" role="button">😊 Polite</span>
+      <span onclick="toggleTag(this)" style="padding:8px 14px;border-radius:20px;border:1.5px solid var(--border);font-size:12px;font-weight:600;cursor:pointer;background:var(--white);transition:all 0.2s;" role="button">🎯 Skilled</span>
+      <span onclick="toggleTag(this)" style="padding:8px 14px;border-radius:20px;border:1.5px solid var(--border);font-size:12px;font-weight:600;cursor:pointer;background:var(--white);transition:all 0.2s;" role="button">🧹 Clean</span>
+      <span onclick="toggleTag(this)" style="padding:8px 14px;border-radius:20px;border:1.5px solid var(--border);font-size:12px;font-weight:600;cursor:pointer;background:var(--white);transition:all 0.2s;" role="button">💰 Fair Price</span>
+    </div>
+    <div class="inp-grp" style="width:100%;"><textarea class="inp" placeholder="Tell us more about your experience..." aria-label="Review text"></textarea></div>
+    <button class="btn btn-gold" style="width:100%;" onclick="submitReview()">Submit Review</button>
+  </div>
+</section>
+
+<!-- ═══ PROFILE ═══ -->
+<section class="screen" id="scr-profile" aria-label="User Profile">
+  <div class="scr-scroll" style="padding-bottom:90px;">
+    <div style="background:linear-gradient(135deg,var(--walnut),#3A2010);padding:20px 20px 28px;flex-shrink:0;">
+      <div class="t-display" style="font-size:22px;color:#fff;margin-bottom:18px;">My Profile</div>
+      <div style="display:flex;align-items:center;gap:16px;">
+        <div style="position:relative;">
+          <div style="width:68px;height:68px;border-radius:20px;background:rgba(200,135,42,0.25);border:2.5px solid var(--gold-m);display:flex;align-items:center;justify-content:center;font-size:30px;">🧑</div>
+          <button onclick="toast('Photo upload coming soon','info')" style="position:absolute;bottom:-4px;right:-4px;width:24px;height:24px;background:var(--gold);border-radius:50%;border:2px solid var(--walnut);display:flex;align-items:center;justify-content:center;font-size:11px;cursor:pointer;" aria-label="Edit photo">✏️</button>
+        </div>
+        <div><div style="font-size:20px;font-weight:700;color:#fff;">Ravi Shankar</div><div style="font-size:12px;color:rgba(255,255,255,0.55);margin-top:2px;">+91 98765 43210</div><span class="badge badge-sage" style="margin-top:8px;display:inline-flex;">✓ Verified User</span></div>
+      </div>
+    </div>
+    <div style="padding:16px 18px;max-width:640px;margin:0 auto;width:100%;">
+      <div class="card" style="margin-bottom:12px;">
+        <div class="slbl" style="margin-bottom:12px;">Personal Details</div>
+        <div class="info-row"><div class="info-key">Full Name</div><div class="info-val">Ravi Shankar</div></div>
+        <div class="info-row"><div class="info-key">Gender</div><div class="info-val">Male</div></div>
+        <div class="info-row"><div class="info-key">Age</div><div class="info-val">32</div></div>
+        <div class="info-row"><div class="info-key">Phone</div><div class="info-val">+91 98765 43210</div></div>
+        <div class="info-row" style="border-bottom:none;"><div class="info-key">Email</div><div class="info-val">ravi@email.com</div></div>
+      </div>
+      <div class="card" style="margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><div class="slbl">Saved Addresses</div><span style="font-size:11px;color:var(--gold);font-weight:700;cursor:pointer;" onclick="openSheet()">Manage →</span></div>
+        <div class="info-row"><div style="display:flex;align-items:center;gap:10px;"><span>🏠</span><div><div style="font-size:13px;font-weight:700;">Home</div><div style="font-size:11px;color:var(--mid);">14, Anna Nagar West</div></div></div><span class="badge badge-gold">Default</span></div>
+        <div class="info-row" style="border-bottom:none;"><div style="display:flex;align-items:center;gap:10px;"><span>💼</span><div><div style="font-size:13px;font-weight:700;">Work</div><div style="font-size:11px;color:var(--mid);">32, Nungambakkam High Rd</div></div></div></div>
+      </div>
+      <div style="background:linear-gradient(135deg,var(--gold),var(--walnut));border-radius:var(--radius-xl);padding:18px;color:#fff;margin-bottom:12px;">
+        <div style="font-size:14px;font-weight:700;margin-bottom:4px;">🎁 Invite Friends & Earn</div>
+        <div style="font-size:12px;opacity:0.8;margin-bottom:12px;">Get ₹50 credits per referral on their first booking</div>
+        <button class="btn btn-sm" style="background:rgba(255,255,255,0.2);color:#fff;border:1.5px solid rgba(255,255,255,0.3);" onclick="shareApp()">Share Invite Link</button>
+      </div>
+      <div class="card">
+        <div class="info-row" style="cursor:pointer;" onclick="toast('Notification settings coming soon','info')"><div style="font-size:13px;font-weight:700;">🔔 Notifications</div><span style="color:var(--muted);">›</span></div>
+        <div class="info-row" style="cursor:pointer;" onclick="toast('Privacy settings coming soon','info')"><div style="font-size:13px;font-weight:700;">🔒 Privacy</div><span style="color:var(--muted);">›</span></div>
+        <div class="info-row" style="cursor:pointer;" onclick="toast('Help center coming soon','info')"><div style="font-size:13px;font-weight:700;">❓ Help & Support</div><span style="color:var(--muted);">›</span></div>
+        <div class="info-row" style="border-bottom:none;cursor:pointer;" onclick="doLogout()"><div style="font-size:13px;font-weight:700;color:var(--terra);">🚪 Logout</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ BOOKINGS ═══ -->
+<section class="screen" id="scr-bookings" aria-label="My Bookings">
+  <div class="scr-hdr">
+    <button class="back-btn" onclick="navigate('home')" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg></button>
+    <div class="scr-hdr-title">My Bookings</div>
+  </div>
+  <div class="scr-scroll" style="padding:14px 18px 90px;max-width:640px;margin:0 auto;width:100%;">
+    <div style="display:flex;gap:8px;margin-bottom:16px;">
+      <button class="btn btn-xs btn-auto btn-gold" style="font-size:12px;">All</button>
+      <button class="btn btn-xs btn-auto btn-ghost" style="font-size:12px;">Active</button>
+      <button class="btn btn-xs btn-auto btn-ghost" style="font-size:12px;">Completed</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;margin-bottom:12px;"><div style="width:8px;height:8px;background:#22C55E;border-radius:50%;animation:pulseGreen 1.5s infinite;"></div><span style="font-size:12px;font-weight:700;color:var(--sage);">1 Active Job</span></div>
+    <div class="card card-active" style="margin-bottom:14px;cursor:pointer;" onclick="navigate('inprog')">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;"><span style="font-size:22px;">❄️</span><div style="flex:1;"><div style="font-size:14px;font-weight:700;">AC Repair</div><div style="font-size:11px;color:var(--mid);">Rajesh Kumar · Today, 10:15 AM</div></div><span class="badge badge-sage">● Active</span></div>
+      <button class="btn btn-sage btn-sm">Track Live →</button>
+    </div>
+    <div class="slbl" style="margin-bottom:10px;">Past Bookings</div>
+    <div class="card-sm" style="margin-bottom:10px;cursor:pointer;display:flex;align-items:center;gap:10px;">
+      <span style="font-size:22px;">🧹</span>
+      <div style="flex:1;"><div style="font-size:13px;font-weight:700;">House Cleaning</div><div style="font-size:11px;color:var(--mid);">Priya Selvam · 28 Apr · ₹480</div></div>
+      <div style="text-align:right;"><div class="stars" style="font-size:12px;">★★★★★</div><span class="badge badge-grey" style="margin-top:4px;display:inline-flex;">Done</span></div>
+    </div>
+    <div class="card-sm" style="cursor:pointer;display:flex;align-items:center;gap:10px;">
+      <span style="font-size:22px;">🔧</span>
+      <div style="flex:1;"><div style="font-size:13px;font-weight:700;">Plumbing Fix</div><div style="font-size:11px;color:var(--mid);">Suresh Kumar · 15 Apr · ₹320</div></div>
+      <div style="text-align:right;"><div class="stars" style="font-size:12px;">★★★★</div><span class="badge badge-grey" style="margin-top:4px;display:inline-flex;">Done</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ ADDRESS SCREEN ═══ -->
+<section class="screen" id="scr-address" aria-label="Manage Addresses">
+  <div class="scr-hdr">
+    <button class="back-btn" onclick="navigate('profile')" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg></button>
+    <div class="scr-hdr-title">My Addresses</div>
+  </div>
+  <div class="scr-scroll" style="padding:16px 18px 40px;max-width:640px;margin:0 auto;width:100%;">
+    <div style="background:linear-gradient(135deg,#D4E8C2,#C2D9E8,#E8DCC2);border-radius:var(--radius-xl);height:180px;position:relative;overflow:hidden;border:1.5px solid var(--border);margin-bottom:16px;">
+      <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--mid);opacity:0.5;">📍 Map View</div>
+      <div style="position:absolute;top:50%;left:55%;transform:translate(-50%,-100%);font-size:28px;">📍</div>
+      <div style="position:absolute;top:40%;left:30%;transform:translate(-50%,-100%);font-size:20px;opacity:0.6;">📍</div>
+    </div>
+    <div class="slbl" style="margin-bottom:10px;">Saved Addresses <span style="color:var(--muted);font-size:10px;">2 of 3</span></div>
+    <div class="card" style="margin-bottom:12px;">
+      <div class="info-row"><div style="display:flex;align-items:center;gap:10px;"><span style="font-size:22px;">🏠</span><div><div style="font-size:14px;font-weight:700;">Home</div><div style="font-size:11px;color:var(--mid);">14, Anna Nagar West, Chennai 600040</div></div></div><span class="badge badge-gold">Default</span></div>
+      <div class="info-row" style="border-bottom:none;"><div style="display:flex;align-items:center;gap:10px;"><span style="font-size:22px;">💼</span><div><div style="font-size:14px;font-weight:700;">Work</div><div style="font-size:11px;color:var(--mid);">32, Nungambakkam High Road</div></div></div><span style="font-size:18px;color:var(--muted);">›</span></div>
+    </div>
+    <div style="border:2px dashed var(--border);border-radius:var(--radius-xl);padding:20px;text-align:center;cursor:pointer;transition:all 0.2s;" onclick="toast('Map pin picker coming soon','info')" onmouseover="this.style.borderColor='var(--gold)'" onmouseout="this.style.borderColor='var(--border)'">
+      <div style="font-size:24px;margin-bottom:6px;">＋</div>
+      <div style="font-size:14px;font-weight:700;color:var(--gold);">Add New Address</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:3px;">Drag map pin to select location</div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════
+     ██╗    ██╗ ██████╗ ██████╗ ██╗  ██╗███████╗██████╗
+     ██║    ██║██╔═══██╗██╔══██╗██║ ██╔╝██╔════╝██╔══██╗
+     ██║ █╗ ██║██║   ██║██████╔╝█████╔╝ █████╗  ██████╔╝
+     ██║███╗██║██║   ██║██╔══██╗██╔═██╗ ██╔══╝  ██╔══██╗
+     ╚███╔███╔╝╚██████╔╝██║  ██║██║  ██╗███████╗██║  ██║
+      ╚══╝╚══╝  ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝
+══════════════════════════════════════════════════════════════ -->
+
+<!-- ═══ WORKER REG 1 ═══ -->
+<section class="screen" id="scr-wreg1" aria-label="Worker Registration Step 1">
+  <div class="scr-hdr"><button class="back-btn" onclick="navigate('role')" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg></button><div class="scr-hdr-title">Become a Worker</div></div>
+  <div class="scr-scroll" style="padding:16px 20px 40px;max-width:580px;margin:0 auto;width:100%;">
+    <div style="margin-bottom:20px;">
+      <div style="display:flex;justify-content:space-between;margin-bottom:8px;"><div class="slbl">Step 1 of 4 — Personal Details</div><div style="font-size:11px;color:var(--gold);font-weight:700;">25%</div></div>
+      <div class="prog-bar"><div class="prog-fill gold" style="width:25%;"></div></div>
+      <div class="step-dots"><div class="step-dot cur"></div><div class="step-dot"></div><div class="step-dot"></div><div class="step-dot"></div></div>
+    </div>
+    <div class="inp-grp" id="wname-grp"><div class="inp-lbl">Full Name *</div><input class="inp" id="wname-inp" placeholder="Your full legal name" aria-label="Full name" oninput="validateRequired('wname')"/><div class="inp-err" id="wname-err">Name is required</div></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;" class="inp-grp">
+      <div><div class="inp-lbl">Date of Birth *</div><input class="inp" type="date" value="1990-05-15" aria-label="Date of birth"/></div>
+      <div><div class="inp-lbl">Gender *</div><select class="inp" aria-label="Gender"><option>Male</option><option>Female</option><option>Other</option><option>Prefer not to say</option></select></div>
+    </div>
+    <div class="inp-grp" id="wphone-grp"><div class="inp-lbl">Phone Number *</div><div style="display:flex;gap:8px;"><div style="background:var(--white);border:1.5px solid var(--border);border-radius:var(--radius-md);padding:13px 12px;font-size:14px;font-weight:600;flex-shrink:0;">🇮🇳 +91</div><input class="inp" id="wphone-inp" placeholder="98765 43210" type="tel" maxlength="10" aria-label="Phone number" oninput="this.value=this.value.replace(/\D/g,'');validateRequired('wphone')"/></div><div class="inp-err" id="wphone-err">Valid phone number required</div></div>
+    <div class="inp-grp"><div class="inp-lbl">City / Area *</div><input class="inp" placeholder="e.g. Anna Nagar, Chennai" aria-label="City or area"/></div>
+    <button class="btn btn-gold" onclick="validateStep1()">Next: Choose Your Skills →</button>
+  </div>
+</section>
+
+<!-- ═══ WORKER REG 2 — SKILLS ═══ -->
+<section class="screen" id="scr-wreg2" aria-label="Worker Skills">
+  <div class="scr-hdr"><button class="back-btn" onclick="navigate('wreg1')" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg></button><div class="scr-hdr-title">Your Skills</div></div>
+  <div class="scr-scroll" style="padding:16px 20px 40px;max-width:580px;margin:0 auto;width:100%;">
+    <div style="margin-bottom:20px;">
+      <div style="display:flex;justify-content:space-between;margin-bottom:8px;"><div class="slbl">Step 2 of 4 — Skill Classification</div><div style="font-size:11px;color:var(--gold);font-weight:700;">50%</div></div>
+      <div class="prog-bar"><div class="prog-fill gold" style="width:50%;"></div></div>
+      <div class="step-dots"><div class="step-dot done"></div><div class="step-dot cur"></div><div class="step-dot"></div><div class="step-dot"></div></div>
+    </div>
+    <div class="slbl" style="margin-bottom:10px;">Primary Skill * <span style="color:var(--muted);font-size:10px;text-transform:none;font-weight:400;">(select one)</span></div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:20px;" id="skill-grid">
+      <div onclick="selectSkill(this)" style="background:var(--gold);border:2px solid var(--gold);border-radius:var(--radius-md);padding:14px 8px;text-align:center;cursor:pointer;transition:all 0.2s;" role="button"><div style="font-size:24px;margin-bottom:5px;">❄️</div><div style="font-size:11px;font-weight:700;color:#fff;">AC Repair</div></div>
+      <div onclick="selectSkill(this)" style="background:var(--white);border:2px solid var(--border);border-radius:var(--radius-md);padding:14px 8px;text-align:center;cursor:pointer;transition:all 0.2s;" role="button"><div style="font-size:24px;margin-bottom:5px;">🧹</div><div style="font-size:11px;font-weight:700;color:var(--charcoal);">Cleaning</div></div>
+      <div onclick="selectSkill(this)" style="background:var(--white);border:2px solid var(--border);border-radius:var(--radius-md);padding:14px 8px;text-align:center;cursor:pointer;transition:all 0.2s;" role="button"><div style="font-size:24px;margin-bottom:5px;">🔧</div><div style="font-size:11px;font-weight:700;color:var(--charcoal);">Plumbing</div></div>
+      <div onclick="selectSkill(this)" style="background:var(--white);border:2px solid var(--border);border-radius:var(--radius-md);padding:14px 8px;text-align:center;cursor:pointer;transition:all 0.2s;" role="button"><div style="font-size:24px;margin-bottom:5px;">⚡</div><div style="font-size:11px;font-weight:700;color:var(--charcoal);">Electrical</div></div>
+      <div onclick="selectSkill(this)" style="background:var(--white);border:2px solid var(--border);border-radius:var(--radius-md);padding:14px 8px;text-align:center;cursor:pointer;transition:all 0.2s;" role="button"><div style="font-size:24px;margin-bottom:5px;">🫧</div><div style="font-size:11px;font-weight:700;color:var(--charcoal);">Washing M.</div></div>
+      <div onclick="selectSkill(this)" style="background:var(--white);border:2px solid var(--border);border-radius:var(--radius-md);padding:14px 8px;text-align:center;cursor:pointer;transition:all 0.2s;" role="button"><div style="font-size:24px;margin-bottom:5px;">🪚</div><div style="font-size:11px;font-weight:700;color:var(--charcoal);">Carpentry</div></div>
+      <div onclick="selectSkill(this)" style="background:var(--white);border:2px solid var(--border);border-radius:var(--radius-md);padding:14px 8px;text-align:center;cursor:pointer;transition:all 0.2s;" role="button"><div style="font-size:24px;margin-bottom:5px;">🎨</div><div style="font-size:11px;font-weight:700;color:var(--charcoal);">Painting</div></div>
+      <div onclick="selectSkill(this)" style="background:var(--white);border:2px solid var(--border);border-radius:var(--radius-md);padding:14px 8px;text-align:center;cursor:pointer;transition:all 0.2s;" role="button"><div style="font-size:24px;margin-bottom:5px;">🐛</div><div style="font-size:11px;font-weight:700;color:var(--charcoal);">Pest Ctrl</div></div>
+      <div onclick="selectSkill(this)" style="background:var(--white);border:2px solid var(--border);border-radius:var(--radius-md);padding:14px 8px;text-align:center;cursor:pointer;transition:all 0.2s;" role="button"><div style="font-size:24px;margin-bottom:5px;">🛠️</div><div style="font-size:11px;font-weight:700;color:var(--charcoal);">Other</div></div>
+    </div>
+    <div class="inp-grp"><div class="inp-lbl">Experience Level *</div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;" id="exp-grid">
+        <div onclick="selectExp(this)" style="background:var(--white);border:2px solid var(--border);border-radius:var(--radius-md);padding:10px;text-align:center;cursor:pointer;transition:all 0.2s;" role="button"><div style="font-size:11px;font-weight:700;">Beginner</div><div style="font-size:10px;color:var(--muted);">0–1 yr</div></div>
+        <div onclick="selectExp(this)" style="background:var(--gold);border:2px solid var(--gold);border-radius:var(--radius-md);padding:10px;text-align:center;cursor:pointer;" role="button"><div style="font-size:11px;font-weight:700;color:#fff;">Skilled</div><div style="font-size:10px;color:rgba(255,255,255,0.7);">1–3 yrs</div></div>
+        <div onclick="selectExp(this)" style="background:var(--white);border:2px solid var(--border);border-radius:var(--radius-md);padding:10px;text-align:center;cursor:pointer;transition:all 0.2s;" role="button"><div style="font-size:11px;font-weight:700;">Expert</div><div style="font-size:10px;color:var(--muted);">3+ yrs</div></div>
+      </div>
+    </div>
+    <button class="btn btn-gold" onclick="navigate('wreg3')">Next: Service Area →</button>
+  </div>
+</section>
+
+<!-- ═══ WORKER REG 3 — AREA ═══ -->
+<section class="screen" id="scr-wreg3" aria-label="Service Area">
+  <div class="scr-hdr"><button class="back-btn" onclick="navigate('wreg2')" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg></button><div class="scr-hdr-title">Service Area</div></div>
+  <div class="scr-scroll" style="padding:16px 20px 40px;max-width:580px;margin:0 auto;width:100%;">
+    <div style="margin-bottom:20px;">
+      <div style="display:flex;justify-content:space-between;margin-bottom:8px;"><div class="slbl">Step 3 of 4 — Service Radius</div><div style="font-size:11px;color:var(--gold);font-weight:700;">75%</div></div>
+      <div class="prog-bar"><div class="prog-fill gold" style="width:75%;"></div></div>
+      <div class="step-dots"><div class="step-dot done"></div><div class="step-dot done"></div><div class="step-dot cur"></div><div class="step-dot"></div></div>
+    </div>
+    <div style="background:linear-gradient(135deg,#D4E8C2,#C2D9E8,#E8DCC2);border-radius:var(--radius-xl);height:200px;position:relative;overflow:hidden;border:1.5px solid var(--border);margin-bottom:16px;">
+      <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;">
+        <div style="width:130px;height:130px;border-radius:50%;border:2.5px dashed var(--gold);background:rgba(200,135,42,0.1);display:flex;align-items:center;justify-content:center;font-size:32px;">📍</div>
+      </div>
+      <div style="position:absolute;bottom:10px;right:14px;background:rgba(255,255,255,0.92);border-radius:10px;padding:5px 12px;font-size:11px;font-weight:700;color:var(--mid);">Radius: <span id="radius-val">5</span> km</div>
+    </div>
+    <div class="inp-grp">
+      <div class="inp-lbl">How far will you travel?</div>
+      <input type="range" min="1" max="20" value="5" style="width:100%;accent-color:var(--gold);height:6px;margin-bottom:8px;cursor:pointer;" oninput="document.getElementById('radius-val').textContent=this.value;document.getElementById('radius-val2').textContent=this.value" aria-label="Travel radius"/>
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mid);"><span>1 km</span><span style="font-weight:700;color:var(--gold);"><span id="radius-val2">5</span> km selected</span><span>20 km</span></div>
+    </div>
+    <div class="inp-grp"><div class="inp-lbl">Home Base Location *</div><input class="inp" value="Anna Nagar West, Chennai" aria-label="Home location"/></div>
+    <div class="card" style="background:var(--gold-l);border-color:var(--gold-m);margin-bottom:16px;"><div style="font-size:12px;color:var(--walnut);">💡 Tip: A 5–8 km radius is ideal. A larger radius means more job opportunities but longer travel time.</div></div>
+    <button class="btn btn-gold" onclick="navigate('wreg4')">Next: Bio & Rate →</button>
+  </div>
+</section>
+
+<!-- ═══ WORKER REG 4 — BIO ═══ -->
+<section class="screen" id="scr-wreg4" aria-label="Worker Bio">
+  <div class="scr-hdr"><button class="back-btn" onclick="navigate('wreg3')" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg></button><div class="scr-hdr-title">Your Profile</div></div>
+  <div class="scr-scroll" style="padding:16px 20px 40px;max-width:580px;margin:0 auto;width:100%;">
+    <div style="margin-bottom:20px;">
+      <div style="display:flex;justify-content:space-between;margin-bottom:8px;"><div class="slbl">Step 4 of 4 — Final Details</div><div style="font-size:11px;color:var(--sage);font-weight:700;">100%</div></div>
+      <div class="prog-bar"><div class="prog-fill sage" style="width:100%;"></div></div>
+      <div class="step-dots"><div class="step-dot done"></div><div class="step-dot done"></div><div class="step-dot done"></div><div class="step-dot cur" style="background:var(--sage);"></div></div>
+    </div>
+    <div style="text-align:center;margin-bottom:20px;">
+      <div onclick="toast('Photo upload coming soon','info')" style="width:76px;height:76px;border-radius:20px;background:var(--gold-l);border:2px dashed var(--gold);display:flex;align-items:center;justify-content:center;font-size:32px;margin:0 auto 8px;cursor:pointer;" role="button" aria-label="Upload photo">📷</div>
+      <div style="font-size:12px;color:var(--gold);font-weight:700;cursor:pointer;">Upload Profile Photo</div>
+    </div>
+    <div class="inp-grp"><div style="display:flex;justify-content:space-between;"><div class="inp-lbl">Your Bio *</div><span style="font-size:11px;color:var(--muted);" id="bio-count">0 / 200</span></div><textarea class="inp" id="bio-inp" placeholder="Tell customers about your experience, specialties, and what makes you reliable..." maxlength="200" aria-label="Bio" oninput="document.getElementById('bio-count').textContent=this.value.length+' / 200'"></textarea></div>
+    <div class="inp-grp"><div class="inp-lbl">Hourly Rate (₹) *</div><div style="display:flex;align-items:center;gap:10px;"><div style="background:var(--white);border:1.5px solid var(--border);border-radius:var(--radius-md);padding:13px 16px;font-size:16px;font-weight:700;color:var(--gold);flex-shrink:0;">₹</div><input class="inp" type="number" value="350" min="100" max="5000" placeholder="Your hourly rate" aria-label="Hourly rate"/></div></div>
+    <div style="display:flex;align-items:center;justify-content:space-between;background:var(--white);border-radius:var(--radius-md);padding:14px;border:1.5px solid var(--border);margin-bottom:16px;">
+      <div><div style="font-size:13px;font-weight:700;">Available for jobs now</div><div style="font-size:11px;color:var(--mid);">Toggle your availability anytime from dashboard</div></div>
+      <label class="toggle" aria-label="Toggle availability"><input type="checkbox" checked/><div class="toggle-slider"></div></label>
+    </div>
+    <button class="btn btn-gold" onclick="navigate('wdocs')">Continue to Verification →</button>
+  </div>
+</section>
+
+<!-- ═══ WORKER DOCS ═══ -->
+<section class="screen" id="scr-wdocs" aria-label="Document Upload">
+  <div class="scr-hdr"><button class="back-btn" onclick="navigate('wreg4')" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg></button><div class="scr-hdr-title">Upload Documents</div></div>
+  <div class="scr-scroll" style="padding:16px 20px 40px;max-width:580px;margin:0 auto;width:100%;">
+    <div style="background:var(--terra-l);border:1px solid var(--terra);border-radius:var(--radius-md);padding:12px 14px;margin-bottom:20px;"><div style="font-size:13px;font-weight:700;color:var(--terra);margin-bottom:3px;">🔐 Verification Required</div><div style="font-size:12px;color:var(--terra);opacity:0.85;">Documents are reviewed in 24–48 hours. Your profile goes live once verified.</div></div>
+    <div class="slbl" style="margin-bottom:12px;">Required Documents</div>
+    <div class="inp-grp"><div class="inp-lbl">Aadhaar Card — Front *</div><div class="upload-slot us-done" onclick="toast('Re-upload option coming soon','info')" role="button"><div style="font-size:26px;">🪪</div><div style="font-size:12px;font-weight:700;color:var(--sage);">✓ Uploaded</div><div style="font-size:11px;color:var(--mid);">aadhaar_front.jpg · Tap to retake</div></div></div>
+    <div class="inp-grp"><div class="inp-lbl">Aadhaar Card — Back *</div><div class="upload-slot" onclick="toast('Camera / gallery picker coming soon','info')" role="button"><div style="font-size:26px;">📷</div><div style="font-size:12px;font-weight:700;color:var(--gold);">Tap to Upload</div><div style="font-size:11px;color:var(--muted);">Camera or Gallery</div></div></div>
+    <div class="inp-grp"><div class="inp-lbl">Selfie with Aadhaar *</div><div class="upload-slot us-error" onclick="toast('Please retake in good lighting','warning')" role="button"><div style="font-size:26px;">🤳</div><div style="font-size:12px;font-weight:700;color:var(--terra);">⚠ Rejected — Retake</div><div style="font-size:11px;color:var(--terra);opacity:0.85;">Photo unclear — use good lighting</div></div></div>
+    <div class="inp-grp"><div class="inp-lbl">Skill Certificate <span style="color:var(--muted);text-transform:none;font-weight:400;">(Optional)</span></div><div class="upload-slot" onclick="toast('Upload certificate coming soon','info')" role="button"><div style="font-size:26px;">📜</div><div style="font-size:12px;font-weight:600;color:var(--mid);">Upload if available</div><div style="font-size:11px;color:var(--muted);">Boosts your trust score</div></div></div>
+    <button class="btn btn-gold" onclick="navigate('wpending')">Submit for Verification</button>
+  </div>
+</section>
+
+<!-- ═══ WORKER PENDING ═══ -->
+<section class="screen" id="scr-wpending" aria-label="Verification pending">
+  <div class="scr-scroll" style="display:flex;flex-direction:column;align-items:center;padding:40px 28px 60px;max-width:520px;margin:0 auto;width:100%;min-height:100%;">
+    <div style="width:100px;height:100px;background:var(--gold-l);border-radius:28px;display:flex;align-items:center;justify-content:center;font-size:48px;margin-bottom:24px;animation:glowStep 2s infinite;">⏳</div>
+    <div class="t-display" style="font-size:28px;color:var(--walnut);margin-bottom:8px;text-align:center;">Under Review</div>
+    <div style="font-size:14px;color:var(--mid);line-height:1.6;margin-bottom:28px;text-align:center;">Your application is being reviewed by our team. We'll notify you within 24–48 hours.</div>
+    <div class="card" style="width:100%;margin-bottom:20px;">
+      <div class="slbl" style="margin-bottom:12px;">Document Status</div>
+      <div class="info-row"><span class="badge badge-sage">✓ Uploaded</span><span style="font-size:13px;">Aadhaar Front</span></div>
+      <div class="info-row"><span class="badge badge-grey">⏳ Reviewing</span><span style="font-size:13px;">Aadhaar Back</span></div>
+      <div class="info-row" style="border-bottom:none;"><span class="badge badge-terra">⚠ Needs Retake</span><span style="font-size:13px;">Selfie</span></div>
+    </div>
+    <button class="btn btn-outline" style="width:100%;margin-bottom:10px;" onclick="navigate('wdocs')">Fix Selfie Photo →</button>
+    <button class="btn btn-gold" style="width:100%;" onclick="navigate('wdash')">Preview Dashboard →</button>
+  </div>
+</section>
+
+<!-- ═══ WORKER DASHBOARD ═══ -->
+<section class="screen" id="scr-wdash" aria-label="Worker Dashboard">
+  <div class="scr-scroll" style="padding-bottom:90px;">
+    <div style="background:linear-gradient(135deg,var(--charcoal),#3A3020);padding:20px 18px 20px;flex-shrink:0;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+        <div><div class="t-display" style="font-size:20px;color:#fff;">Good morning 👋</div><div style="font-size:12px;color:rgba(255,255,255,0.5);margin-top:2px;">Rajesh Kumar · AC Specialist</div></div>
+        <div style="width:44px;height:44px;border-radius:12px;background:rgba(200,135,42,0.2);border:1.5px solid var(--gold-m);display:flex;align-items:center;justify-content:center;font-size:20px;">👨‍🔧</div>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.1);border-radius:var(--radius-md);padding:12px 16px;">
+        <div><div style="font-size:14px;font-weight:700;color:#fff;" id="w-online-lbl">🟢 Online — Ready for jobs</div><div style="font-size:11px;color:rgba(255,255,255,0.4);">Toggle to stop receiving requests</div></div>
+        <label class="toggle" aria-label="Toggle online status"><input type="checkbox" checked onchange="toggleWorkerOnline(this)"/><div class="toggle-slider"></div></label>
+      </div>
+    </div>
+    <div style="padding:14px 18px;max-width:900px;margin:0 auto;width:100%;">
+      <div class="desktop-grid-3" style="margin-bottom:16px;">
+        <div class="card-sm" style="text-align:center;"><div class="t-mono" style="font-size:20px;color:var(--gold);">₹1,240</div><div class="slbl" style="margin-top:4px;">Today</div></div>
+        <div class="card-sm" style="text-align:center;"><div class="t-mono" style="font-size:20px;color:var(--charcoal);">₹8,450</div><div class="slbl" style="margin-top:4px;">This Week</div></div>
+        <div class="card-sm" style="text-align:center;"><div class="t-mono" style="font-size:20px;color:var(--sage);">4.9 ★</div><div class="slbl" style="margin-top:4px;">Rating</div></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;"><div style="width:8px;height:8px;background:var(--gold);border-radius:50%;animation:pulseDot 1.5s infinite;"></div><div class="slbl">New Job Requests</div></div>
+      <div class="card card-active" style="margin-bottom:14px;cursor:pointer;animation:slideUp 0.4s ease;" onclick="navigate('wincoming')">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:10px;">
+          <div style="display:flex;align-items:center;gap:10px;"><span style="font-size:24px;">❄️</span><div><div style="font-size:14px;font-weight:700;">AC Repair</div><div style="font-size:11px;color:var(--mid);">Ravi S. · 1.2 km away</div></div></div>
+          <div style="position:relative;width:60px;height:60px;flex-shrink:0;">
+            <svg width="60" height="60" viewBox="0 0 60 60" style="transform:rotate(-90deg);">
+              <circle cx="30" cy="30" r="26" fill="none" stroke="var(--border)" stroke-width="4"/>
+              <circle cx="30" cy="30" r="26" fill="none" stroke="var(--gold)" stroke-width="4" stroke-dasharray="163" stroke-dashoffset="41" stroke-linecap="round"/>
+            </svg>
+            <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-size:14px;font-weight:600;color:var(--gold);">45</div>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px;">
+          <div style="text-align:center;background:var(--parchment);border-radius:8px;padding:7px;"><div style="font-size:12px;font-weight:700;">₹350/hr</div><div style="font-size:9px;color:var(--muted);">Rate</div></div>
+          <div style="text-align:center;background:var(--parchment);border-radius:8px;padding:7px;"><div style="font-size:12px;font-weight:700;">1.2 km</div><div style="font-size:9px;color:var(--muted);">Distance</div></div>
+          <div style="text-align:center;background:var(--parchment);border-radius:8px;padding:7px;"><div style="font-size:12px;font-weight:700;">ASAP</div><div style="font-size:9px;color:var(--muted);">When</div></div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <button class="btn btn-sage btn-sm" onclick="event.stopPropagation();navigate('waccepted');toast('Job accepted!','success')">✓ Accept</button>
+          <button class="btn btn-sm btn-danger" onclick="event.stopPropagation();toast('Job declined','warning')">✕ Decline</button>
+        </div>
+      </div>
+      <div class="slbl" style="margin-bottom:10px;">Today's Completed Jobs</div>
+      <div class="card-sm" style="margin-bottom:8px;display:flex;align-items:center;gap:10px;"><span style="font-size:20px;">✅</span><div style="flex:1;"><div style="font-size:13px;font-weight:700;">AC Repair — 2 BHK</div><div style="font-size:11px;color:var(--mid);">7:30 AM · ₹700</div></div><span class="stars" style="font-size:14px;">★★★★★</span></div>
+      <div class="card-sm" style="display:flex;align-items:center;gap:10px;"><span style="font-size:20px;">✅</span><div style="flex:1;"><div style="font-size:13px;font-weight:700;">AC Gas Refill</div><div style="font-size:11px;color:var(--mid);">10:00 AM · ₹540</div></div><span class="stars" style="font-size:14px;">★★★★</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ INCOMING JOB ═══ -->
+<section class="screen dark-screen" id="scr-wincoming" aria-label="Incoming job request" aria-live="assertive">
+  <div class="scr-scroll" style="background:var(--dark-bg);">
+    <div class="dark-wrap">
+      <div style="text-align:center;margin-bottom:24px;animation:fadeUp 0.4s ease;">
+        <div style="font-size:10px;font-weight:700;color:var(--gold-m);letter-spacing:0.1em;text-transform:uppercase;margin-bottom:6px;">NEW JOB REQUEST</div>
+        <div class="t-display" style="font-size:26px;color:#fff;">Incoming!</div>
+      </div>
+      <div style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);border-radius:20px;padding:18px;width:100%;max-width:360px;margin-bottom:20px;">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
+          <div style="width:48px;height:48px;border-radius:13px;background:rgba(200,135,42,0.15);display:flex;align-items:center;justify-content:center;font-size:26px;">❄️</div>
+          <div style="flex:1;"><div style="font-size:16px;font-weight:700;color:#fff;">AC Repair</div><div style="font-size:12px;color:rgba(255,255,255,0.45);margin-top:2px;">14, Anna Nagar West · ASAP</div></div>
+          <div style="position:relative;width:56px;height:56px;flex-shrink:0;">
+            <svg width="56" height="56" viewBox="0 0 56 56" style="transform:rotate(-90deg);">
+              <circle cx="28" cy="28" r="24" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="4"/>
+              <circle cx="28" cy="28" r="24" fill="none" stroke="var(--gold)" stroke-width="4" stroke-dasharray="150" stroke-dashoffset="38" stroke-linecap="round" id="w-cring"/>
+            </svg>
+            <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-size:14px;font-weight:600;color:var(--gold);" id="w-countdown">45</div>
+          </div>
+        </div>
+        <div style="background:rgba(255,255,255,0.05);border-radius:var(--radius-md);padding:12px;margin-bottom:12px;">
+          <div style="font-size:11px;color:rgba(255,255,255,0.4);margin-bottom:5px;">CUSTOMER'S DESCRIPTION</div>
+          <div style="font-size:13px;color:rgba(255,255,255,0.8);line-height:1.5;">"AC not cooling properly, running 2 hrs but room stays warm. Samsung 1.5T, 3rd floor."</div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+          <div style="text-align:center;background:rgba(255,255,255,0.05);border-radius:10px;padding:8px;"><div style="font-family:var(--font-mono);font-size:13px;font-weight:500;color:var(--gold-m);">₹350/hr</div><div style="font-size:9px;color:rgba(255,255,255,0.3);margin-top:2px;">Your Rate</div></div>
+          <div style="text-align:center;background:rgba(255,255,255,0.05);border-radius:10px;padding:8px;"><div style="font-family:var(--font-mono);font-size:13px;font-weight:500;color:#fff;">1.2 km</div><div style="font-size:9px;color:rgba(255,255,255,0.3);margin-top:2px;">Distance</div></div>
+          <div style="text-align:center;background:rgba(255,255,255,0.05);border-radius:10px;padding:8px;"><div style="font-family:var(--font-mono);font-size:13px;font-weight:500;color:#fff;">★ 4.8</div><div style="font-size:9px;color:rgba(255,255,255,0.3);margin-top:2px;">Cust. Rating</div></div>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;max-width:360px;margin-bottom:14px;">
+        <button class="btn btn-sage" onclick="navigate('waccepted');toast('Job accepted! Head to location.','success')">✓ Accept</button>
+        <button class="btn btn-danger" onclick="navigate('wdash');toast('Job declined','warning')">✕ Decline</button>
+      </div>
+      <div style="font-size:11px;color:rgba(255,255,255,0.25);text-align:center;">Auto-declines after 60 seconds if no response</div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ WORKER ACCEPTED ═══ -->
+<section class="screen" id="scr-waccepted" aria-label="Job accepted">
+  <div class="scr-scroll">
+    <div style="background:linear-gradient(135deg,var(--sage-d),var(--sage));padding:54px 20px 24px;text-align:center;flex-shrink:0;">
+      <div style="font-size:40px;margin-bottom:10px;">🎉</div>
+      <div class="t-display" style="font-size:22px;color:#fff;margin-bottom:4px;">Job Accepted!</div>
+      <div style="font-size:12px;color:rgba(255,255,255,0.65);">Head to the customer's location</div>
+    </div>
+    <div style="padding:16px 18px 40px;max-width:640px;margin:0 auto;width:100%;">
+      <div class="card" style="margin-bottom:14px;">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;"><div style="width:46px;height:46px;border-radius:12px;background:var(--gold-l);display:flex;align-items:center;justify-content:center;font-size:22px;">❄️</div><div style="flex:1;"><div style="font-size:15px;font-weight:700;">AC Repair</div><div style="font-size:12px;color:var(--mid);">Ravi Shankar · ★ 4.8</div></div><span class="badge badge-gold">₹350/hr</span></div>
+        <div style="background:var(--parchment);border-radius:var(--radius-md);padding:12px;margin-bottom:12px;"><div class="slbl" style="margin-bottom:5px;">📍 Destination</div><div style="font-size:13px;font-weight:700;">14, Anna Nagar West</div><div style="font-size:12px;color:var(--mid);">Chennai 600040 · 1.2 km away</div></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <button class="btn btn-sage btn-sm" onclick="toast('Calling customer...','success')">📞 Call Customer</button>
+          <button class="btn btn-outline btn-sm" onclick="toast('Opening chat','info')">💬 Message</button>
+        </div>
+      </div>
+      <button class="btn btn-gold" style="margin-bottom:10px;" onclick="navigate('wenroute')">🗺 Navigate to Location</button>
+      <button class="btn btn-sm btn-danger" onclick="navigate('wdash');toast('Job cancelled','warning')">Cancel Job</button>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ WORKER EN ROUTE ═══ -->
+<section class="screen" id="scr-wenroute" aria-label="En route to customer">
+  <div class="scr-hdr" style="position:absolute;top:0;left:0;right:0;z-index:10;background:rgba(255,255,255,0.95);backdrop-filter:blur(6px);border-bottom:1px solid var(--border);">
+    <button class="back-btn" onclick="navigate('waccepted')" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg></button>
+    <div class="scr-hdr-title">En Route</div>
+  </div>
+  <div class="scr-scroll">
+    <div style="background:linear-gradient(135deg,#D4E8C2,#C2D9E8,#E8DCC2);height:240px;position:relative;flex-shrink:0;">
+      <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--mid);opacity:0.5;">🗺 Navigation Active</div>
+      <div style="position:absolute;top:42%;left:60%;font-size:30px;">🏃</div>
+      <div style="position:absolute;top:66%;left:30%;font-size:22px;">🏠</div>
+      <div style="position:absolute;top:44%;left:31%;width:115px;height:2.5px;background:var(--sage);transform:rotate(20deg);border-radius:2px;"></div>
+      <div style="position:absolute;top:12px;left:12px;right:12px;background:rgba(255,255,255,0.96);border-radius:14px;padding:10px 14px;display:flex;align-items:center;gap:10px;backdrop-filter:blur(4px);">
+        <span style="font-size:20px;">⬆️</span><div><div style="font-size:13px;font-weight:700;">Continue 200m on Cenotaph Rd</div><div style="font-size:11px;color:var(--mid);">Then turn right</div></div>
+        <div style="margin-left:auto;text-align:center;background:var(--sage-l);border-radius:10px;padding:6px 10px;"><div style="font-family:var(--font-mono);font-size:16px;font-weight:600;color:var(--sage);">6</div><div style="font-size:9px;color:var(--mid);">MIN</div></div>
+      </div>
+    </div>
+    <div style="padding:14px 18px 40px;max-width:640px;margin:0 auto;width:100%;">
+      <div class="card" style="margin-bottom:14px;">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;"><div style="width:44px;height:44px;border-radius:12px;background:var(--gold-l);display:flex;align-items:center;justify-content:center;font-size:20px;">🏠</div><div style="flex:1;"><div style="font-size:14px;font-weight:700;">Heading to Ravi Shankar</div><div style="font-size:11px;color:var(--mid);">14, Anna Nagar West</div></div></div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;">
+          <div style="background:var(--parchment);border-radius:8px;padding:7px;"><div style="font-size:13px;font-weight:700;color:var(--sage);">1.2km</div><div style="font-size:9px;color:var(--muted);">Left</div></div>
+          <div style="background:var(--parchment);border-radius:8px;padding:7px;"><div style="font-size:13px;font-weight:700;color:var(--gold);">6 min</div><div style="font-size:9px;color:var(--muted);">ETA</div></div>
+          <div style="background:var(--parchment);border-radius:8px;padding:7px;"><div style="font-size:13px;font-weight:700;">₹350/hr</div><div style="font-size:9px;color:var(--muted);">Rate</div></div>
+        </div>
+      </div>
+      <button class="btn btn-gold" onclick="navigate('warrived')">📍 I Have Arrived</button>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ WORKER ARRIVED ═══ -->
+<section class="screen" id="scr-warrived" aria-label="Arrived at location">
+  <div class="scr-hdr">
+    <button class="back-btn" onclick="navigate('wenroute')" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg></button>
+    <div class="scr-hdr-title">Arrived at Location</div>
+  </div>
+  <div class="scr-scroll" style="display:flex;flex-direction:column;align-items:center;padding:24px 24px 60px;max-width:520px;margin:0 auto;width:100%;min-height:calc(100% - 60px);">
+    <div style="width:90px;height:90px;background:var(--gold-l);border-radius:28px;display:flex;align-items:center;justify-content:center;font-size:44px;margin-bottom:16px;">📍</div>
+    <div class="t-display" style="font-size:24px;color:var(--walnut);margin-bottom:4px;">You've Arrived!</div>
+    <div style="font-size:13px;color:var(--mid);text-align:center;margin-bottom:28px;">Show the arrival code to the customer to confirm and start the job</div>
+    <div style="background:linear-gradient(135deg,var(--gold),var(--walnut));border-radius:20px;padding:22px;width:100%;text-align:center;margin-bottom:20px;">
+      <div style="font-size:11px;font-weight:700;color:rgba(255,255,255,0.6);letter-spacing:0.06em;margin-bottom:6px;">ARRIVAL CONFIRMATION CODE</div>
+      <div style="font-family:var(--font-mono);font-size:40px;font-weight:700;color:#fff;letter-spacing:10px;">4829</div>
+      <div style="font-size:11px;color:rgba(255,255,255,0.5);margin-top:8px;">Share with customer to start job timer</div>
+    </div>
+    <div class="card" style="width:100%;margin-bottom:20px;"><div style="display:flex;align-items:center;gap:12px;"><span style="font-size:22px;">❄️</span><div><div style="font-size:14px;font-weight:700;">AC Repair</div><div style="font-size:12px;color:var(--mid);">Ravi Shankar · Today 9:56 AM</div></div></div></div>
+    <button class="btn btn-sage" style="width:100%;margin-bottom:10px;" onclick="navigate('wdoing')">🔧 Start Work</button>
+    <button class="btn btn-ghost btn-sm" style="width:100%;" onclick="toast('Calling customer...','success')">📞 Call Customer</button>
+  </div>
+</section>
+
+<!-- ═══ WORKER DOING JOB ═══ -->
+<section class="screen" id="scr-wdoing" aria-label="Job in progress">
+  <div class="scr-scroll">
+    <div style="background:linear-gradient(135deg,var(--sage-d),var(--sage));padding:20px 18px 20px;flex-shrink:0;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0;">
+        <div>
+          <div style="font-size:10px;font-weight:700;color:rgba(255,255,255,0.55);letter-spacing:0.06em;margin-bottom:4px;">JOB IN PROGRESS</div>
+          <div class="t-display" style="font-size:20px;color:#fff;">AC Repair</div>
+          <div style="font-size:12px;color:rgba(255,255,255,0.55);margin-top:2px;">Ravi Shankar · Anna Nagar</div>
+        </div>
+        <div style="background:rgba(255,255,255,0.15);border-radius:14px;padding:12px 16px;text-align:center;"><div style="font-family:var(--font-mono);font-size:22px;font-weight:600;color:#fff;" id="w-timer">01:16</div><div style="font-size:9px;color:rgba(255,255,255,0.5);">ELAPSED</div></div>
+      </div>
+    </div>
+    <div style="padding:16px 18px 40px;max-width:640px;margin:0 auto;width:100%;">
+      <div class="card" style="margin-bottom:14px;">
+        <div class="slbl" style="margin-bottom:10px;">Live Earnings</div>
+        <div class="info-row"><div class="info-key">Labour (1h 16m @ ₹350/hr)</div><div class="info-val t-mono">₹443</div></div>
+        <div style="display:flex;justify-content:space-between;padding-top:10px;"><div style="font-size:14px;font-weight:700;">Running Total</div><div style="font-size:14px;font-weight:700;color:var(--gold);">₹443</div></div>
+        <div style="font-size:11px;color:var(--muted);margin-top:6px;">+ parts cost added at completion · Collect directly from customer · No commission</div>
+      </div>
+      <div class="inp-grp"><div class="inp-lbl">Add Parts Used</div><div style="display:flex;gap:8px;"><input class="inp" style="flex:1;" placeholder="Part name (e.g. Capacitor)" aria-label="Part name"/><input class="inp" style="width:100px;" type="number" placeholder="₹ Cost" aria-label="Part cost"/><button class="btn btn-gold btn-sm btn-auto" style="flex-shrink:0;" onclick="toast('Part added','success')">Add</button></div></div>
+      <button class="btn btn-gold" onclick="navigate('wdone')">✓ Mark Job as Complete</button>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ WORKER DONE ═══ -->
+<section class="screen" id="scr-wdone" aria-label="Job complete">
+  <div class="scr-scroll" style="display:flex;flex-direction:column;align-items:center;padding:30px 24px 60px;max-width:520px;margin:0 auto;width:100%;min-height:100%;">
+    <div style="width:90px;height:90px;background:var(--sage-l);border-radius:28px;display:flex;align-items:center;justify-content:center;font-size:44px;margin-bottom:18px;">💰</div>
+    <div class="t-display" style="font-size:28px;color:var(--walnut);margin-bottom:6px;text-align:center;">Job Complete!</div>
+    <div style="font-size:13px;color:var(--mid);margin-bottom:24px;text-align:center;">Collect payment from Ravi Shankar</div>
+    <div class="card" style="width:100%;margin-bottom:16px;">
+      <div class="slbl" style="margin-bottom:12px;">Collect from Customer</div>
+      <div class="info-row"><div class="info-key">Labour (1h 47m)</div><div class="info-val t-mono">₹625</div></div>
+      <div class="info-row"><div class="info-key">Capacitor (spare part)</div><div class="info-val t-mono">₹180</div></div>
+      <div style="display:flex;justify-content:space-between;padding-top:10px;"><div style="font-size:15px;font-weight:700;">Total to Collect</div><div style="font-size:15px;font-weight:700;color:var(--sage);">₹805</div></div>
+      <div style="background:var(--sage-l);border-radius:var(--radius-md);padding:12px;margin-top:12px;border:1px solid var(--sage);">
+        <div style="font-size:12px;font-weight:700;color:var(--sage);">✓ Cash or UPI</div>
+        <div style="font-size:11px;color:var(--sage-d);margin-top:3px;">Your UPI: rajesh.kumar@upi · Go Coolie takes zero commission</div>
+      </div>
+    </div>
+    <div class="card" style="width:100%;margin-bottom:20px;background:var(--gold-l);border-color:var(--gold-m);">
+      <div style="display:flex;align-items:center;gap:12px;"><span style="font-size:24px;">🏆</span><div><div style="font-size:14px;font-weight:700;color:var(--walnut);">+5 Trust Points Earned</div><div style="font-size:11px;color:var(--walnut);opacity:0.75;margin-top:2px;">Job completion boosts your profile ranking</div></div></div>
+    </div>
+    <button class="btn btn-gold" style="width:100%;margin-bottom:10px;" onclick="navigate('wdash')">← Back to Dashboard</button>
+    <button class="btn btn-outline" style="width:100%;" onclick="navigate('wearnings')">View Earnings →</button>
+  </div>
+</section>
+
+<!-- ═══ WORKER EARNINGS ═══ -->
+<section class="screen" id="scr-wearnings" aria-label="Worker Earnings">
+  <div class="scr-scroll" style="padding-bottom:90px;">
+    <div style="background:linear-gradient(135deg,var(--charcoal),#3A3020);padding:54px 18px 20px;flex-shrink:0;">
+      <div class="t-display" style="font-size:22px;color:#fff;margin-bottom:2px;">Earnings</div>
+      <div style="font-size:12px;color:rgba(255,255,255,0.4);">May 2026</div>
+      <div style="margin-top:14px;"><div style="font-size:11px;color:rgba(255,255,255,0.4);margin-bottom:4px;">Total Earned This Month</div><div style="font-family:var(--font-mono);font-size:36px;font-weight:500;color:var(--gold-m);">₹24,650</div></div>
+    </div>
+    <div style="padding:14px 18px;max-width:900px;margin:0 auto;width:100%;">
+      <div class="desktop-grid-3" style="margin-bottom:16px;">
+        <div class="card-sm" style="text-align:center;"><div class="t-mono" style="font-size:18px;color:var(--gold);">₹1,240</div><div class="slbl" style="margin-top:4px;">Today</div></div>
+        <div class="card-sm" style="text-align:center;"><div class="t-mono" style="font-size:18px;color:var(--charcoal);">₹8,450</div><div class="slbl" style="margin-top:4px;">This Week</div></div>
+        <div class="card-sm" style="text-align:center;"><div class="t-mono" style="font-size:18px;color:var(--sage);">34</div><div class="slbl" style="margin-top:4px;">Jobs Done</div></div>
+      </div>
+      <div class="slbl" style="margin-bottom:10px;">This Week</div>
+      <div class="bar-chart" style="margin-bottom:16px;">
+        <div class="bar-col"><div class="bar-fill-wrap"><div class="bar-fill" style="height:40%;"></div></div><div class="bar-label">Mon</div></div>
+        <div class="bar-col"><div class="bar-fill-wrap"><div class="bar-fill" style="height:70%;"></div></div><div class="bar-label">Tue</div></div>
+        <div class="bar-col"><div class="bar-fill-wrap"><div class="bar-fill" style="height:55%;"></div></div><div class="bar-label">Wed</div></div>
+        <div class="bar-col"><div class="bar-fill-wrap"><div class="bar-fill" style="height:90%;"></div></div><div class="bar-label">Thu</div></div>
+        <div class="bar-col"><div class="bar-fill-wrap"><div class="bar-fill" style="height:60%;"></div></div><div class="bar-label">Fri</div></div>
+        <div class="bar-col"><div class="bar-fill-wrap"><div class="bar-fill today" style="height:100%;"></div></div><div class="bar-label" style="font-weight:700;color:var(--mid);">Sat</div></div>
+        <div class="bar-col"><div class="bar-fill-wrap"><div class="bar-fill" style="height:15%;background:var(--border);"></div></div><div class="bar-label">Sun</div></div>
+      </div>
+      <div class="slbl" style="margin-bottom:10px;">Recent Jobs</div>
+      <div class="card-sm" style="margin-bottom:8px;display:flex;align-items:center;gap:10px;"><span style="font-size:20px;">❄️</span><div style="flex:1;"><div style="font-size:13px;font-weight:700;">AC Repair</div><div style="font-size:11px;color:var(--mid);">Today · 1h 47m</div></div><div style="text-align:right;"><div style="font-family:var(--font-mono);font-size:14px;font-weight:500;color:var(--gold);">₹805</div><div class="stars" style="font-size:11px;">★★★★★</div></div></div>
+      <div class="card-sm" style="margin-bottom:8px;display:flex;align-items:center;gap:10px;"><span style="font-size:20px;">❄️</span><div style="flex:1;"><div style="font-size:13px;font-weight:700;">AC Gas Refill</div><div style="font-size:11px;color:var(--mid);">Today · 45 min</div></div><div style="text-align:right;"><div style="font-family:var(--font-mono);font-size:14px;font-weight:500;color:var(--gold);">₹435</div><div class="stars" style="font-size:11px;">★★★★</div></div></div>
+      <div class="card-sm" style="display:flex;align-items:center;gap:10px;"><span style="font-size:20px;">❄️</span><div style="flex:1;"><div style="font-size:13px;font-weight:700;">AC Service</div><div style="font-size:11px;color:var(--mid);">Yesterday · 1h</div></div><div style="text-align:right;"><div style="font-family:var(--font-mono);font-size:14px;font-weight:500;color:var(--gold);">₹320</div><div class="stars" style="font-size:11px;">★★★★★</div></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ WORKER PROFILE ═══ -->
+<section class="screen" id="scr-wprofile" aria-label="Worker Profile">
+  <div class="scr-scroll" style="padding-bottom:90px;">
+    <div style="background:linear-gradient(135deg,var(--charcoal),#3A3020);padding:20px 18px 28px;flex-shrink:0;">
+      <div class="t-display" style="font-size:22px;color:#fff;margin-bottom:18px;">My Profile</div>
+      <div style="display:flex;align-items:flex-start;gap:14px;">
+        <div style="position:relative;"><div style="width:70px;height:70px;border-radius:20px;background:rgba(200,135,42,0.25);border:2.5px solid var(--gold-m);display:flex;align-items:center;justify-content:center;font-size:32px;">👨‍🔧</div><button onclick="toast('Photo upload coming soon','info')" style="position:absolute;bottom:-4px;right:-4px;width:22px;height:22px;background:var(--gold);border-radius:50%;border:2px solid var(--charcoal);display:flex;align-items:center;justify-content:center;font-size:11px;cursor:pointer;" aria-label="Edit photo">✏️</button></div>
+        <div><div style="font-size:20px;font-weight:700;color:#fff;">Rajesh Kumar</div><div style="font-size:12px;color:rgba(255,255,255,0.5);margin-top:2px;">+91 98765 00001</div><div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;"><span class="badge badge-sage">✓ Verified</span><span class="badge badge-gold">⭐ Top Rated</span></div></div>
+      </div>
+    </div>
+    <div style="padding:14px 18px;max-width:640px;margin:0 auto;width:100%;">
+      <div class="card" style="margin-bottom:12px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;"><span class="badge badge-gold">❄️ AC Repair</span><span class="badge badge-grey">🫧 Washing M.</span><span class="badge badge-grey">⚡ Electrical</span></div>
+        <div style="font-size:13px;color:var(--mid);line-height:1.6;margin-bottom:12px;">"AC repair specialist with 5 years experience. All brands — Samsung, LG, Voltas, Daikin. Prompt, clean work guaranteed."</div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;">
+          <div style="background:var(--parchment);border-radius:10px;padding:10px;"><div style="font-size:16px;font-weight:700;color:var(--charcoal);">128</div><div style="font-size:10px;color:var(--muted);">Jobs Done</div></div>
+          <div style="background:var(--parchment);border-radius:10px;padding:10px;"><div style="font-size:16px;font-weight:700;color:var(--gold);">4.9★</div><div style="font-size:10px;color:var(--muted);">Rating</div></div>
+          <div style="background:var(--parchment);border-radius:10px;padding:10px;"><div style="font-size:16px;font-weight:700;color:var(--sage);">₹350</div><div style="font-size:10px;color:var(--muted);">Per Hour</div></div>
+        </div>
+      </div>
+      <div class="card" style="margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;margin-bottom:10px;"><div class="slbl">Recent Reviews</div><span style="font-size:11px;color:var(--gold);cursor:pointer;">See all</span></div>
+        <div style="padding:8px 0;border-bottom:1px solid var(--border);"><div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;"><span style="font-size:13px;">🧑</span><span style="font-size:12px;font-weight:700;">Ravi S.</span><span class="stars" style="font-size:11px;">★★★★★</span><span style="font-size:10px;color:var(--muted);margin-left:auto;">2 hr ago</span></div><div style="font-size:12px;color:var(--mid);">Fixed my AC in under 2 hours. Very professional and clean!</div></div>
+        <div style="padding:8px 0;"><div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;"><span style="font-size:13px;">👩</span><span style="font-size:12px;font-weight:700;">Kavya M.</span><span class="stars" style="font-size:11px;">★★★★★</span><span style="font-size:10px;color:var(--muted);margin-left:auto;">Yesterday</span></div><div style="font-size:12px;color:var(--mid);">Came on time, explained everything clearly. Highly recommend!</div></div>
+      </div>
+      <div class="card">
+        <div class="info-row" style="cursor:pointer;" onclick="toast('Skill settings coming soon','info')"><div style="font-size:13px;font-weight:700;">🛠️ My Skills & Rate</div><span style="color:var(--muted);">›</span></div>
+        <div class="info-row" style="cursor:pointer;" onclick="toast('Area settings coming soon','info')"><div style="font-size:13px;font-weight:700;">📍 Service Area (5 km)</div><span style="color:var(--muted);">›</span></div>
+        <div class="info-row" style="cursor:pointer;" onclick="toast('Notification settings','info')"><div style="font-size:13px;font-weight:700;">🔔 Notifications</div><span style="color:var(--muted);">›</span></div>
+        <div class="info-row" style="border-bottom:none;cursor:pointer;" onclick="doLogout()"><div style="font-size:13px;font-weight:700;color:var(--terra);">🚪 Logout</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ MESSAGES ═══ -->
+<section class="screen" id="scr-messages" aria-label="Messages">
+  <div class="scr-hdr">
+    <button class="back-btn" onclick="navigate('home')" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg></button>
+    <div class="scr-hdr-title">Messages</div>
+  </div>
+  <div class="scr-scroll" style="padding:16px 18px 90px;max-width:640px;margin:0 auto;width:100%;">
+    <!-- Active conversation -->
+    <div class="slbl" style="margin-bottom:10px;">Active</div>
+    <div class="card" style="margin-bottom:10px;cursor:pointer;display:flex;align-items:center;gap:12px;" onclick="toast('Chat feature coming soon','info')">
+      <div style="width:46px;height:46px;border-radius:13px;background:var(--gold-l);display:flex;align-items:center;justify-content:center;font-size:20px;position:relative;flex-shrink:0;">
+        👨‍🔧
+        <div style="position:absolute;bottom:-2px;right:-2px;width:12px;height:12px;background:#22C55E;border-radius:50%;border:2px solid #fff;"></div>
+      </div>
+      <div style="flex:1;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
+          <div style="font-size:14px;font-weight:700;color:var(--charcoal);">Rajesh Kumar</div>
+          <div style="font-size:10px;color:var(--muted);">10:22 AM</div>
+        </div>
+        <div style="font-size:12px;color:var(--mid);">I'll be there in 8 minutes 🚶</div>
+      </div>
+      <div style="width:18px;height:18px;background:var(--gold);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#fff;flex-shrink:0;">1</div>
+    </div>
+
+    <!-- Past conversations -->
+    <div class="slbl" style="margin-bottom:10px;margin-top:16px;">Recent</div>
+    <div class="card-sm" style="margin-bottom:8px;cursor:pointer;display:flex;align-items:center;gap:12px;" onclick="toast('Chat feature coming soon','info')">
+      <div style="width:42px;height:42px;border-radius:12px;background:var(--parchment);display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;">👩‍🔧</div>
+      <div style="flex:1;">
+        <div style="display:flex;justify-content:space-between;margin-bottom:2px;">
+          <div style="font-size:13px;font-weight:700;">Priya Selvam</div>
+          <div style="font-size:10px;color:var(--muted);">28 Apr</div>
+        </div>
+        <div style="font-size:12px;color:var(--muted);">Thanks for the booking! ✅</div>
+      </div>
+    </div>
+    <div class="card-sm" style="cursor:pointer;display:flex;align-items:center;gap:12px;" onclick="toast('Chat feature coming soon','info')">
+      <div style="width:42px;height:42px;border-radius:12px;background:var(--parchment);display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;">🧔‍♂️</div>
+      <div style="flex:1;">
+        <div style="display:flex;justify-content:space-between;margin-bottom:2px;">
+          <div style="font-size:13px;font-weight:700;">Suresh Kumar</div>
+          <div style="font-size:10px;color:var(--muted);">15 Apr</div>
+        </div>
+        <div style="font-size:12px;color:var(--muted);">Job complete, have a nice day!</div>
+      </div>
+    </div>
+
+    <!-- Coming soon banner -->
+    <div style="background:var(--gold-l);border:1.5px solid var(--gold-m);border-radius:var(--radius-xl);padding:20px;text-align:center;margin-top:24px;">
+      <div style="font-size:28px;margin-bottom:8px;">💬</div>
+      <div style="font-size:14px;font-weight:700;color:var(--walnut);margin-bottom:4px;">Live Chat Coming Soon</div>
+      <div style="font-size:12px;color:var(--mid);line-height:1.6;">Real-time messaging between customers and workers will be available in the next update. For now, use the call button on the job tracking screen.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ 404 / FALLBACK ═══ -->
+<section class="screen" id="scr-notfound" aria-label="Page not found">
+  <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;padding:40px;">
+    <div style="font-size:60px;margin-bottom:16px;">🔍</div>
+    <div class="t-display" style="font-size:24px;color:var(--walnut);margin-bottom:8px;">Screen Not Found</div>
+    <div style="font-size:13px;color:var(--mid);margin-bottom:24px;">Something went wrong</div>
+    <button class="btn btn-gold btn-auto btn-sm" onclick="navigate('splash')">Go Home</button>
+  </div>
+</section>
+
+    </main><!-- /screen-area -->
+
+    <!-- BOTTOM NAV (Mobile) -->
+    <nav id="bottom-nav" role="navigation" aria-label="Bottom navigation">
+      <div class="bni active" id="bni-home" onclick="navigate('home')" role="button" aria-label="Home"><div class="bni-ic">🏠</div><div class="bni-lb">Home</div></div>
+      <div class="bni" id="bni-bookings" onclick="navigate('bookings')" role="button" aria-label="Bookings"><div class="bni-ic">📋</div><div class="bni-lb">Bookings</div><div class="notif-pip"></div></div>
+      <div class="bni" id="bni-messages" onclick="toast('Messages coming soon','info')" role="button" aria-label="Messages"><div class="bni-ic">💬</div><div class="bni-lb">Messages</div></div>
+      <div class="bni" id="bni-profile" onclick="navigate(currentMode==='worker'?'wprofile':'profile')" role="button" aria-label="Profile"><div class="bni-ic">👤</div><div class="bni-lb">Profile</div></div>
+    </nav>
+
+  </div><!-- /main -->
+</div><!-- /app -->
+
+<script>
+'use strict';
+
+// ═══════════════════════════════════════
+// ENVIRONMENT DETECTION
+// Detects sandboxed iframes (srcdoc, Claude preview, etc.)
+// where history API and SW registration are blocked.
+// On a real deployed domain these are always false.
+// ═══════════════════════════════════════
+const IN_SANDBOX = (() => {
+  try {
+    // srcdoc / sandboxed iframes have location.href = 'about:srcdoc'
+    // or throw on any history/location access
+    if (typeof location === 'undefined') return true;
+    const href = location.href || '';
+    if (href === 'about:srcdoc' || href.startsWith('about:')) return true;
+    // Try a no-op replaceState — throws SecurityError in sandboxed contexts
+    history.replaceState(null, '', href);
+    return false;
+  } catch (e) {
+    return true;
+  }
+})();
+
+// ═══════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════
+let currentScreen = 'splash';
+let currentMode = 'user';
+let connectedWorker = {};
+let searchTimer = null;
+let countdownTimer = null;
+let installPromptEvent = null;
+
+// Route → screen ID map
+const SCREENS = {
+  splash:'scr-splash', role:'scr-role', login:'scr-login', otp:'scr-otp',
+  home:'scr-home', sreq:'scr-sreq', searching:'scr-searching', wlist:'scr-wlist',
+  connecting:'scr-connecting', tracking:'scr-tracking', inprog:'scr-inprog',
+  done:'scr-done', rate:'scr-rate', profile:'scr-profile', bookings:'scr-bookings',
+  address:'scr-address',
+  // Worker
+  wreg1:'scr-wreg1', wreg2:'scr-wreg2', wreg3:'scr-wreg3', wreg4:'scr-wreg4',
+  wdocs:'scr-wdocs', wpending:'scr-wpending', wdash:'scr-wdash',
+  wincoming:'scr-wincoming', waccepted:'scr-waccepted', wenroute:'scr-wenroute',
+  warrived:'scr-warrived', wdoing:'scr-wdoing', wdone:'scr-wdone',
+  wearnings:'scr-wearnings', wprofile:'scr-wprofile',
+  messages:'scr-messages'
+};
+
+// ═══════════════════════════════════════
+// NAVIGATION
+// ═══════════════════════════════════════
+function navigate(route) {
+  const screenId = SCREENS[route];
+  if (!screenId) { toast('Screen not found: ' + route, 'error'); return; }
+  const el = document.getElementById(screenId);
+  if (!el) { toast('UI error — screen missing', 'error'); return; }
+
+  // Hide current
+  const prev = document.querySelector('.screen.active');
+  if (prev) prev.classList.remove('active');
+
+  // Show new
+  el.classList.add('active');
+  currentScreen = route;
+  el.scrollTop = 0;
+
+  // Update hash for PWA deep-linking (skipped in sandboxed/iframe environments)
+  if (!IN_SANDBOX) {
+    try { history.pushState(null, '', '#' + route); } catch (_) { /* sandboxed */ }
+  }
+
+  // Run screen init
+  onScreenEnter(route);
+
+  // Update nav UI
+  updateNavUI(route);
+}
+
+function onScreenEnter(route) {
+  if (route === 'otp') {
+    // initOtp attaches listeners only once; repeated calls just clear + focus
+    initOtp();
+    startOtpTimer();
+    const btn = document.getElementById('otp-verify-btn');
+    if (btn) { btn.disabled = true; btn.style.opacity = '0.55'; }
+    // Auto-focus first box with slight delay for screen transition
+    setTimeout(() => {
+      const f = document.getElementById('otp0');
+      if (f) { f.focus(); f.select(); }
+    }, 120);
+  }
+  if (route === 'searching') { resetSearch(); startSearchAnimation(); }
+  if (route === 'connecting') { resetConn(); startConnAnimation(); }
+  if (route === 'wincoming') { startCountdown(); }
+  if (route === 'wearnings') { animateBars(); }
+
+  // Sync mode state silently (no re-navigate) when arriving at mode-specific screens
+  const workerScreens = new Set([
+    'wdash','wincoming','waccepted','wenroute','warrived',
+    'wdoing','wdone','wearnings','wprofile','wreg1','wreg2','wreg3','wreg4','wdocs','wpending'
+  ]);
+  if (workerScreens.has(route) && currentMode !== 'worker') {
+    setMode('worker', false); // silent — don't re-navigate
+  }
+  if (!workerScreens.has(route) && !NO_NAV_SCREENS.has(route) && currentMode !== 'user') {
+    // Don't force user mode on shared screens (searching, connecting, etc.)
+    const userOnlyScreens = new Set(['home','sreq','wlist','tracking','inprog','done','rate','profile','bookings','address']);
+    if (userOnlyScreens.has(route)) setMode('user', false);
+  }
+
+  // Update top header title
+  const titles = {
+    home:'Go Coolie', profile:'My Profile', bookings:'My Bookings',
+    address:'My Addresses', rate:'Rate & Review', done:'Job Complete',
+    inprog:'Job in Progress', tracking:'Live Tracking', sreq:'Request Service',
+    wlist:'Workers Found',
+    wdash:'Dashboard', wearnings:'Earnings', wprofile:'Worker Profile',
+    wdocs:'Upload Documents', wpending:'Verification', wincoming:'New Request',
+    waccepted:'Job Accepted', wenroute:'En Route', warrived:'Arrived',
+    wdoing:'Job in Progress', wdone:'Job Complete', searching:'Finding Workers',
+    connecting:'Connecting',
+  };
+  const thTitle = document.getElementById('th-title');
+  if (thTitle) thTitle.textContent = titles[route] || 'Go Coolie';
+}
+
+// Screens where the bottom nav + header should be completely hidden
+const NO_NAV_SCREENS = new Set([
+  'splash','role','login','otp',
+  'wreg1','wreg2','wreg3','wreg4','wdocs','wpending',
+  'searching','connecting','wincoming'
+]);
+
+// Worker-mode bottom nav config
+const WORKER_NAV_CFG = [
+  { id:'bni-home',     icon:'📊', label:'Dashboard', action:"navigate('wdash')" },
+  { id:'bni-bookings', icon:'💼', label:'My Jobs',   action:"navigate('wdash')" },
+  { id:'bni-messages', icon:'💰', label:'Earnings',  action:"navigate('wearnings')" },
+  { id:'bni-profile',  icon:'👤', label:'Profile',   action:"navigate('wprofile')" },
+];
+// User-mode bottom nav config
+const USER_NAV_CFG = [
+  { id:'bni-home',     icon:'🏠', label:'Home',     action:"navigate('home')" },
+  { id:'bni-bookings', icon:'📋', label:'Bookings', action:"navigate('bookings')" },
+  { id:'bni-messages', icon:'💬', label:'Messages', action:"navigate('messages')" },
+  { id:'bni-profile',  icon:'👤', label:'Profile',  action:"navigate('profile')" },
+];
+
+function renderBottomNav(mode) {
+  const cfg = mode === 'worker' ? WORKER_NAV_CFG : USER_NAV_CFG;
+  cfg.forEach(item => {
+    const el = document.getElementById(item.id);
+    if (!el) return;
+    const ic = el.querySelector('.bni-ic');
+    const lb = el.querySelector('.bni-lb');
+    if (ic) ic.textContent = item.icon;
+    if (lb) lb.textContent = item.label;
+    // Replace onclick
+    el.setAttribute('onclick', item.action);
+    el.setAttribute('aria-label', item.label);
+  });
+}
+
+function updateNavUI(route) {
+  const bnav  = document.getElementById('bottom-nav');
+  const thdr  = document.getElementById('top-header');
+  const sbar  = document.getElementById('sidebar');
+
+  // ── Pre-auth / fullscreen: hide everything ──
+  if (NO_NAV_SCREENS.has(route)) {
+    document.body.classList.add('no-nav');
+    return;
+  }
+  document.body.classList.remove('no-nav');
+
+  // ── Bottom nav active tab ──
+  const userActiveMap = {
+    home:'bni-home', sreq:'bni-home', wlist:'bni-home',
+    tracking:'bni-home', inprog:'bni-home', done:'bni-home', rate:'bni-home',
+    bookings:'bni-bookings', messages:'bni-messages',
+    profile:'bni-profile', address:'bni-profile',
+  };
+  const workerActiveMap = {
+    wdash:'bni-home', waccepted:'bni-home', wenroute:'bni-home',
+    warrived:'bni-home', wdoing:'bni-home', wdone:'bni-home',
+    wearnings:'bni-messages', wprofile:'bni-profile',
+    wincoming:'bni-home',
+  };
+  const activeMap = currentMode === 'worker' ? workerActiveMap : userActiveMap;
+
+  ['bni-home','bni-bookings','bni-messages','bni-profile'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('active');
+  });
+  const activeId = activeMap[route];
+  if (activeId) {
+    const el = document.getElementById(activeId);
+    if (el) el.classList.add('active');
+  }
+
+  // ── Sidebar nav ──
+  document.querySelectorAll('.sni[data-screen]').forEach(el => el.classList.remove('active'));
+  const activeSni = document.querySelector(`.sni[data-screen="${route}"]`);
+  if (activeSni) activeSni.classList.add('active');
+}
+
+// Handle browser back (only on real deployed pages, not in sandboxed iframes)
+if (!IN_SANDBOX) {
+  window.addEventListener('popstate', () => {
+    const route = location.hash.replace('#', '') || 'splash';
+    navigate(route);
+  });
+}
+
+// ═══════════════════════════════════════
+// MODE
+// ═══════════════════════════════════════
+function setMode(mode, andNavigate) {
+  currentMode = mode;
+
+  // Update all toggle buttons
+  ['mt-user','mt-user2'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('active', mode === 'user');
+  });
+  ['mt-worker','mt-worker2'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('active', mode === 'worker');
+  });
+
+  // Show correct sidebar nav
+  const uNav = document.getElementById('user-nav');
+  const wNav = document.getElementById('worker-nav');
+  if (uNav) uNav.style.display = mode === 'user' ? 'block' : 'none';
+  if (wNav) wNav.style.display = mode === 'worker' ? 'block' : 'none';
+
+  // Update sidebar user card
+  const sbUser = document.getElementById('sb-user');
+  if (sbUser) sbUser.style.display = 'flex';
+  const sbName   = document.getElementById('sb-name');
+  const sbRole   = document.getElementById('sb-role');
+  const sbAvatar = document.getElementById('sb-avatar');
+  if (mode === 'user') {
+    if (sbName)   sbName.textContent   = 'Ravi Shankar';
+    if (sbRole)   sbRole.textContent   = 'Customer';
+    if (sbAvatar) sbAvatar.textContent = '🧑';
+  } else {
+    if (sbName)   sbName.textContent   = 'Rajesh Kumar';
+    if (sbRole)   sbRole.textContent   = 'Worker · ★ 4.9';
+    if (sbAvatar) sbAvatar.textContent = '👨‍🔧';
+  }
+
+  // Rebuild bottom nav items for new mode
+  renderBottomNav(mode);
+
+  // Navigate to the home screen for this mode (when called from toggle)
+  if (andNavigate) {
+    navigate(mode === 'worker' ? 'wdash' : 'home');
+  }
+}
+
+// ═══════════════════════════════════════
+// OTP INPUT — auto-advance, backspace, paste
+// ═══════════════════════════════════════
+// ═══════════════════════════════════════
+// OTP — attach ONCE, robust on all devices
+// ═══════════════════════════════════════
+let otpResendTimer = null;
+let _otpListenersAttached = false;   // guard: only ever attach once
+
+function getOtpInputs() {
+  return Array.from({length:6}, (_,i) => document.getElementById('otp'+i));
+}
+
+function checkOtpFilled() {
+  const allFilled = getOtpInputs().every(inp => inp && /^\d$/.test(inp.value));
+  const btn = document.getElementById('otp-verify-btn');
+  if (btn) {
+    btn.disabled   = !allFilled;
+    btn.style.opacity = allFilled ? '1' : '0.55';
+  }
+}
+
+function clearOtpFields() {
+  getOtpInputs().forEach(inp => {
+    if (!inp) return;
+    inp.value = '';
+    inp.classList.remove('filled');
+  });
+  checkOtpFilled();
+}
+
+function initOtp() {
+  // Only ever wire listeners once — subsequent calls just clear & focus
+  if (_otpListenersAttached) {
+    clearOtpFields();
+    const f = document.getElementById('otp0');
+    if (f) { f.focus(); f.select(); }
+    return;
+  }
+  _otpListenersAttached = true;
+
+  const inputs = getOtpInputs();
+  if (!inputs[0]) { _otpListenersAttached = false; return; }
+
+  inputs.forEach((inp, idx) => {
+    // ── KEYDOWN: handle desktop keyboards + override-on-full-box
+    inp.addEventListener('keydown', e => {
+      if (/^\d$/.test(e.key)) {
+        // Always override the current box and advance — even if already filled
+        e.preventDefault();
+        inp.value = e.key;
+        inp.classList.add('filled');
+        if (idx < 5) {
+          inputs[idx + 1].focus();
+          inputs[idx + 1].select();
+        }
+        checkOtpFilled();
+        return;
+      }
+      if (e.key === 'Backspace') {
+        e.preventDefault();
+        if (inp.value) {
+          inp.value = '';
+          inp.classList.remove('filled');
+          checkOtpFilled();
+        } else if (idx > 0) {
+          const prev = inputs[idx - 1];
+          prev.value = '';
+          prev.classList.remove('filled');
+          prev.focus();
+          prev.select();
+          checkOtpFilled();
+        }
+        return;
+      }
+      if (e.key === 'ArrowLeft'  && idx > 0) { e.preventDefault(); inputs[idx-1].focus(); inputs[idx-1].select(); }
+      if (e.key === 'ArrowRight' && idx < 5) { e.preventDefault(); inputs[idx+1].focus(); inputs[idx+1].select(); }
+      if (e.key === 'Tab') return; // let Tab work naturally
+      // Block non-numeric keys (except nav keys)
+      if (!e.ctrlKey && !e.metaKey && e.key.length === 1 && !/\d/.test(e.key)) e.preventDefault();
+    });
+
+    // ── INPUT: handles mobile soft keyboards (no keydown digit event)
+    inp.addEventListener('input', () => {
+      // Strip non-digits, keep only last digit typed
+      const clean = inp.value.replace(/\D/g, '');
+      inp.value = clean ? clean.charAt(clean.length - 1) : '';
+      inp.classList.toggle('filled', inp.value !== '');
+      if (inp.value && idx < 5) {
+        inputs[idx + 1].focus();
+        inputs[idx + 1].select();
+      }
+      checkOtpFilled();
+    });
+
+    // ── FOCUS: select so typing replaces current digit
+    inp.addEventListener('focus', () => inp.select());
+
+    // ── CLICK: on an already-filled box, select so next keypress replaces
+    inp.addEventListener('click', () => inp.select());
+
+    // ── PASTE: SMS auto-fill / manual paste
+    inp.addEventListener('paste', e => {
+      e.preventDefault();
+      const text = (e.clipboardData || window.clipboardData)
+        .getData('text').replace(/\D/g, '').slice(0, 6);
+      if (!text) return;
+      text.split('').forEach((ch, i) => {
+        if (!inputs[i]) return;
+        inputs[i].value = ch;
+        inputs[i].classList.add('filled');
+      });
+      const lastIdx = Math.min(text.length - 1, 5);
+      inputs[lastIdx].focus();
+      inputs[lastIdx].select();
+      checkOtpFilled();
+    });
+  });
+}
+
+function startOtpTimer() {
+  clearInterval(otpResendTimer);
+  let secs = 30;
+  const el = document.getElementById('otp-timer');
+  if (el) { el.textContent = '00:30'; el.style.color = 'var(--gold)'; }
+  otpResendTimer = setInterval(() => {
+    secs--;
+    if (el) el.textContent = '00:' + String(secs).padStart(2, '0');
+    if (secs <= 0) {
+      clearInterval(otpResendTimer);
+      if (el) { el.textContent = 'Expired'; el.style.color = 'var(--terra)'; }
+    }
+  }, 1000);
+}
+
+function resendOtp() {
+  clearOtpFields();
+  const f = document.getElementById('otp0');
+  if (f) { f.focus(); f.select(); }
+  startOtpTimer();
+  toast('OTP resent successfully!', 'success');
+}
+const SERVICES = {
+  ac:   { title:'AC Repair Request', icon:'❄️', badge:'AC Repair' },
+  clean:{ title:'Cleaning Request', icon:'🧹', badge:'House Cleaning' },
+  plumb:{ title:'Plumbing Request', icon:'🔧', badge:'Plumbing' },
+  elec: { title:'Electrical Repair', icon:'⚡', badge:'Electrical' },
+  wash: { title:'Washing Machine', icon:'🫧', badge:'Washing Machine' },
+  carp: { title:'Carpentry', icon:'🪚', badge:'Carpentry' },
+  paint:{ title:'Painting Request', icon:'🎨', badge:'Painting' },
+  pest: { title:'Pest Control', icon:'🐛', badge:'Pest Control' },
+};
+function setService(key) {
+  const s = SERVICES[key] || SERVICES.ac;
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  set('sreq-title', s.title);
+  set('sreq-icon', s.icon);
+  set('sreq-badge', s.badge);
+  set('s-center', s.icon);
+  const ctx = document.getElementById('wl-ctx');
+  if (ctx) ctx.textContent = s.badge + ' · Anna Nagar West';
+}
+
+// ═══════════════════════════════════════
+// FORM VALIDATION
+// ═══════════════════════════════════════
+function showErr(grpId, show) {
+  const grp = document.getElementById(grpId);
+  if (grp) grp.classList.toggle('has-error', show);
+}
+function validatePhone() {
+  const v = document.getElementById('phone-inp')?.value || '';
+  const valid = /^[6-9]\d{9}$/.test(v);
+  showErr('phone-grp', v.length >= 1 && !valid);
+  return valid;
+}
+function validateRequired(prefix) {
+  const v = document.getElementById(prefix+'-inp')?.value.trim() || '';
+  showErr(prefix+'-grp', v.length === 0);
+  return v.length > 0;
+}
+function validateProblem() {
+  const v = document.getElementById('prob-inp')?.value.trim() || '';
+  showErr('prob-grp', v.length === 0);
+  return v.length > 0;
+}
+function validateLoc() {
+  const v = document.getElementById('loc-inp')?.value.trim() || '';
+  showErr('loc-grp', v.length === 0);
+  return v.length > 0;
+}
+function doLogin() {
+  if (!validatePhone()) { toast('Enter a valid 10-digit phone number', 'error'); return; }
+  const phone = document.getElementById('phone-inp')?.value || '';
+  const el = document.getElementById('otp-phone');
+  if (el) el.textContent = phone;
+  const btn = document.getElementById('login-btn');
+  if (btn) { btn.classList.add('btn-loading'); btn.disabled = true; }
+  setTimeout(() => {
+    if (btn) { btn.classList.remove('btn-loading'); btn.disabled = false; }
+    navigate('otp');
+    toast('OTP sent to +91 ' + phone, 'success');
+  }, 1200);
+}
+function doVerify() {
+  const digits = getOtpInputs().map(inp => (inp ? inp.value : '')).join('');
+  // digits is always 6 chars long (one per input). Valid = all 6 are digits.
+  if (!/^\d{6}$/.test(digits)) {
+    toast('Please enter the complete 6-digit OTP', 'error');
+    // Focus first empty box
+    const empty = getOtpInputs().find(inp => !/^\d$/.test(inp.value));
+    if (empty) { empty.focus(); empty.select(); }
+    return;
+  }
+  const btn = document.getElementById('otp-verify-btn');
+  if (btn) { btn.classList.add('btn-loading'); btn.disabled = true; }
+  setTimeout(() => {
+    if (btn) { btn.classList.remove('btn-loading'); btn.disabled = false; }
+    clearInterval(otpResendTimer);
+    navigate('home');
+    setMode('user', false);
+    toast('Welcome to Go Coolie! 🎉', 'success');
+  }, 1000);
+}
+function googleLogin() {
+  toast('Google Sign-In coming soon', 'info');
+}
+function doSearch() {
+  if (!validateProblem()) { toast('Please describe your problem', 'error'); return; }
+  if (!validateLoc()) { toast('Please enter your service location', 'error'); return; }
+  navigate('searching');
+}
+function validateStep1() {
+  const nameOk = validateRequired('wname');
+  const phoneOk = validateRequired('wphone');
+  if (!nameOk || !phoneOk) { toast('Please fill all required fields', 'error'); return; }
+  navigate('wreg2');
+}
+
+// ═══════════════════════════════════════
+// SEARCH ANIMATION
+// ═══════════════════════════════════════
+function resetSearch() {
+  clearTimeout(searchTimer);
+  const set = (id, v, p) => {
+    const el = document.getElementById(id); if (!el) return;
+    if (p === 'text') el.textContent = v;
+    else if (p === 'color') el.style.color = v;
+    else if (p === 'bg') el.style.background = v;
+  };
+  set('s-stage','Finding workers...','text');
+  set('s-sub','Scanning 2.5 km around you','text');
+  const dotReset = (id, w, r) => {
+    const el = document.getElementById(id); if (!el) return;
+    el.style.width = w; el.style.height = '8px'; el.style.background = r;
+    el.style.borderRadius = w === '24px' ? '4px' : '50%';
+  };
+  dotReset('sd0','24px','var(--gold)');
+  dotReset('sd1','8px','rgba(255,255,255,0.2)');
+  dotReset('sd2','8px','rgba(255,255,255,0.2)');
+  const stReset = (id, tx, c) => { const el = document.getElementById(id); if (el) { el.textContent = tx; el.style.color = c; }};
+  stReset('si1-st','Searching...','var(--gold-m)');
+  stReset('si2-st','Waiting','rgba(255,255,255,0.25)');
+  stReset('si3-st','—','rgba(255,255,255,0.25)');
+  const icReset = (id, bg) => { const el = document.getElementById(id); if (el) el.style.background = bg; };
+  icReset('si1-ic','rgba(200,135,42,0.2)');
+  icReset('si2-ic','rgba(255,255,255,0.05)');
+  icReset('si3-ic','rgba(255,255,255,0.05)');
+}
+function startSearchAnimation() {
+  const moveDot = (from, to) => {
+    const f = document.getElementById(from); const t = document.getElementById(to);
+    if (f) { f.style.width='8px'; f.style.borderRadius='50%'; f.style.background='rgba(255,255,255,0.2)'; }
+    if (t) { t.style.width='24px'; t.style.borderRadius='4px'; t.style.background='var(--gold)'; }
+  };
+  const markDone = (icId, stId, txId, text) => {
+    const ic = document.getElementById(icId); const st = document.getElementById(stId);
+    if (ic) { ic.style.background='rgba(74,124,89,0.3)'; ic.style.animation='none'; }
+    if (st) { st.textContent = text || 'Done'; st.style.color='var(--sage)'; }
+  };
+  const markActive = (icId, stId, text) => {
+    const ic = document.getElementById(icId); const st = document.getElementById(stId);
+    if (ic) { ic.style.background='rgba(200,135,42,0.2)'; }
+    if (st) { st.textContent = text; st.style.color='var(--gold-m)'; }
+  };
+  searchTimer = setTimeout(() => {
+    if (currentScreen !== 'searching') return;
+    const ss = document.getElementById('s-stage'); const sub = document.getElementById('s-sub');
+    if (ss) ss.textContent = 'Checking availability...';
+    if (sub) sub.textContent = 'Contacting 8 workers nearby';
+    moveDot('sd0','sd1');
+    markDone('si1-ic','si1-st',null,'Done');
+    markActive('si2-ic','si2-st','Checking...');
+    searchTimer = setTimeout(() => {
+      if (currentScreen !== 'searching') return;
+      if (ss) ss.textContent = 'Workers found!';
+      if (sub) sub.textContent = '5 workers available now';
+      moveDot('sd1','sd2');
+      markDone('si2-ic','si2-st',null,'Done');
+      markDone('si3-ic','si3-st','si3-st','5 Found!');
+      const el = document.getElementById('si3-st'); if (el) el.style.color='var(--sage)';
+      searchTimer = setTimeout(() => { if (currentScreen === 'searching') navigate('wlist'); }, 1200);
+    }, 1800);
+  }, 1800);
+}
+
+// ═══════════════════════════════════════
+// CONNECT WORKER
+// ═══════════════════════════════════════
+function doConnect(name, icon, skill, rating, rate, dist, eta) {
+  connectedWorker = {name,icon,skill,rating,rate,dist,eta};
+  const set = (id,v) => { const el=document.getElementById(id); if(el) el.textContent=v; };
+  set('c-wicon',icon); set('c-av',icon); set('c-nm',name); set('c-rt',rate);
+  set('c-mt', skill + ' · ★ ' + rating);
+  navigate('connecting');
+}
+function resetConn() {
+  const s1 = document.getElementById('conn-s1'); const s2 = document.getElementById('conn-s2');
+  if (s1) s1.style.display = 'flex';
+  if (s2) s2.style.display = 'none';
+}
+function startConnAnimation() {
+  setTimeout(() => {
+    if (currentScreen !== 'connecting') return;
+    const w = connectedWorker;
+    const set = (id,v) => { const el=document.getElementById(id); if(el) el.textContent=v; };
+    set('c2-wi',w.icon||'👨‍🔧'); set('c2-av',w.icon||'👨‍🔧');
+    set('c2-nm',w.name||'Worker'); set('c2-mt',w.skill||'');
+    set('c2-rt',w.rate||''); set('c2-msg',(w.name||'Worker').split(' ')[0]+' is on his way! 🎉');
+    set('c2-eta','Arriving in ~'+(w.eta||'10 min'));
+    set('trk-name',w.name||'Worker'); set('trk-nm2',w.name||'Worker');
+    const s1=document.getElementById('conn-s1'); const s2=document.getElementById('conn-s2');
+    if (s1) s1.style.display='none';
+    if (s2) s2.style.display='flex';
+    toast((w.name||'Worker').split(' ')[0]+' accepted your request!','success');
+  }, 2800);
+}
+
+// ═══════════════════════════════════════
+// INCOMING JOB COUNTDOWN
+// ═══════════════════════════════════════
+function startCountdown() {
+  clearInterval(countdownTimer);
+  let n = 45;
+  const update = () => {
+    const el = document.getElementById('w-countdown');
+    const ring = document.getElementById('w-cring');
+    const urgent = n <= 10;
+    if (el) { el.textContent = n; el.style.color = urgent ? 'var(--terra)' : 'var(--gold)'; el.classList.toggle('cd-urgent', urgent); }
+    if (ring) {
+      const dashOffset = Math.round(150*(1-(n/60)*0.75));
+      ring.setAttribute('stroke-dashoffset', dashOffset);
+      ring.setAttribute('stroke', urgent ? '#C0522A' : '#C8872A');
+    }
+  };
+  update();
+  countdownTimer = setInterval(() => {
+    n--;
+    update();
+    if (n <= 0) { clearInterval(countdownTimer); if (currentScreen==='wincoming') { navigate('wdash'); toast('Job request expired','warning'); } }
+  }, 1000);
+}
+
+// ═══════════════════════════════════════
+// POLISH HELPERS
+// ═══════════════════════════════════════
+function animateBars() {
+  document.querySelectorAll('#scr-wearnings .bar-fill').forEach((bar, i) => {
+    if (!bar.dataset.h) bar.dataset.h = bar.style.height || '0%';
+    bar.style.height = '0%';
+    setTimeout(() => { bar.style.height = bar.dataset.h; }, 120 + i * 60);
+  });
+}
+function styleWorkerCards() {
+  document.querySelectorAll('.wcard').forEach(card => {
+    card.classList.toggle('online-card', !!card.querySelector('.dot-on'));
+    card.classList.toggle('busy-card',   !!card.querySelector('.dot-busy'));
+  });
+}
+// One delegated ripple handler (no per-button listeners)
+document.addEventListener('click', e => {
+  const btn = e.target.closest('.btn');
+  if (!btn || btn.disabled) return;
+  const rect = btn.getBoundingClientRect();
+  const size = Math.max(rect.width, rect.height) * 1.4;
+  const r = document.createElement('span');
+  r.className = 'btn-ripple';
+  r.style.cssText = 'width:'+size+'px;height:'+size+'px;left:'+(e.clientX-rect.left-size/2)+'px;top:'+(e.clientY-rect.top-size/2)+'px;';
+  btn.appendChild(r);
+  setTimeout(() => r.remove(), 600);
+});
+
+// ═══════════════════════════════════════
+// UI HELPERS
+// ═══════════════════════════════════════
+function selectTimeOpt(el, val) {
+  document.querySelectorAll('#time-opts > div').forEach(d => {
+    d.style.background='var(--white)'; d.style.borderColor='var(--border)';
+    const divs = d.querySelectorAll('div');
+    divs.forEach(dd => dd.style.color='');
+  });
+  el.style.background='var(--gold)'; el.style.borderColor='var(--gold)';
+  const row = document.getElementById('schedule-row');
+  if (row) row.style.display = val==='schedule'?'block':'none';
+}
+function selectSkill(el) {
+  document.querySelectorAll('#skill-grid > div').forEach(d => {
+    d.style.background='var(--white)'; d.style.borderColor='var(--border)';
+    const lbl = d.querySelector('div:last-child'); if(lbl) lbl.style.color='var(--charcoal)';
+  });
+  el.style.background='var(--gold)'; el.style.borderColor='var(--gold)';
+  const lbl = el.querySelector('div:last-child'); if(lbl) lbl.style.color='#fff';
+}
+function selectExp(el) {
+  document.querySelectorAll('#exp-grid > div').forEach(d => {
+    d.style.background='var(--white)'; d.style.borderColor='var(--border)';
+    d.querySelectorAll('div').forEach(dd => dd.style.color='');
+  });
+  el.style.background='var(--gold)'; el.style.borderColor='var(--gold)';
+}
+function toggleWorkerOnline(checkbox) {
+  const lbl = document.getElementById('w-online-lbl');
+  if (lbl) lbl.textContent = checkbox.checked ? '🟢 Online — Ready for jobs' : '⚫ Offline — Not accepting jobs';
+  toast(checkbox.checked ? 'You are now online' : 'You are now offline', checkbox.checked?'success':'warning');
+}
+const RATING_TEXT = ['','Poor 😕','Fair 😐','Good 😊','Great! 😃','Excellent! 🌟'];
+function setRating(n) {
+  const stars = document.querySelectorAll('#stars-wrap span');
+  stars.forEach((s,i) => { s.style.opacity = i < n ? '1' : '0.3'; });
+  const rt = document.getElementById('rating-text');
+  if (rt) rt.textContent = RATING_TEXT[n] || 'Tap to rate';
+}
+function toggleTag(el) {
+  const on = el.dataset.selected === 'true';
+  el.dataset.selected = !on;
+  el.style.background = !on ? 'var(--gold)' : 'var(--white)';
+  el.style.color = !on ? '#fff' : '';
+  el.style.borderColor = !on ? 'var(--gold)' : 'var(--border)';
+}
+function submitReview() {
+  const stars = document.querySelectorAll('#stars-wrap span');
+  let rating = 0;
+  stars.forEach((s,i) => { if (s.style.opacity==='1') rating = i+1; });
+  if (rating === 0) { toast('Please select a star rating','error'); return; }
+  toast('Review submitted! Thank you 🙏','success');
+  setTimeout(() => navigate('home'), 1000);
+}
+function doLogout() {
+  clearInterval(countdownTimer); clearTimeout(searchTimer);
+  toast('Logged out successfully','success');
+  setTimeout(() => { navigate('splash'); setMode('user'); }, 800);
+}
+function shareApp() {
+  if (navigator.share) {
+    navigator.share({ title:'Go Coolie', text:'Book trusted home services near you!', url: location.href }).catch(()=>{});
+  } else { toast('Share link copied!','success'); }
+}
+function openSheet() {
+  document.getElementById('overlay').classList.add('active');
+  document.getElementById('address-sheet').classList.add('open');
+}
+function closeSheet() {
+  document.getElementById('overlay').classList.remove('active');
+  document.getElementById('address-sheet').classList.remove('open');
+}
+
+// ═══════════════════════════════════════
+// TOAST SYSTEM
+// ═══════════════════════════════════════
+function toast(msg, type='info', duration=3000) {
+  const container = document.getElementById('toast-container');
+  if (!container) return;
+  const icons = {success:'✅',error:'❌',warning:'⚠️',info:'ℹ️'};
+  const el = document.createElement('div');
+  el.className = 'toast toast-'+type;
+  el.innerHTML = `<span>${icons[type]||'ℹ️'}</span><span>${msg}</span>`;
+  container.appendChild(el);
+  setTimeout(() => { el.classList.add('hide'); setTimeout(()=>el.remove(),350); }, duration);
+}
+
+// ═══════════════════════════════════════
+// OFFLINE DETECTION
+// ═══════════════════════════════════════
+function updateOnlineStatus() {
+  const banner = document.getElementById('offline-banner');
+  if (banner) banner.style.display = navigator.onLine ? 'none' : 'block';
+  if (!navigator.onLine) toast('No internet connection','error',5000);
+}
+window.addEventListener('online', updateOnlineStatus);
+window.addEventListener('offline', updateOnlineStatus);
+
+// ═══════════════════════════════════════
+// PWA INSTALL
+// ═══════════════════════════════════════
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  installPromptEvent = e;
+  setTimeout(() => {
+    const el = document.getElementById('install-prompt');
+    if (el) el.style.display = 'block';
+  }, 5000);
+});
+document.getElementById('ip-install-btn')?.addEventListener('click', () => {
+  if (installPromptEvent) { installPromptEvent.prompt(); installPromptEvent.userChoice.then(()=>dismissInstall()); }
+  else toast('To install: use browser menu → "Add to Home Screen"','info',5000);
+});
+function dismissInstall() {
+  const el = document.getElementById('install-prompt'); if (el) el.style.display = 'none';
+}
+window.addEventListener('appinstalled', () => { toast('Go Coolie installed successfully! 🎉','success'); dismissInstall(); });
+
+// ═══════════════════════════════════════
+// SIDEBAR TOGGLE (tablet)
+// ═══════════════════════════════════════
+function toggleSidebar() {
+  const sb = document.getElementById('sidebar');
+  if (!sb) return;
+  sb.style.display = sb.style.display === 'none' ? 'flex' : 'none';
+}
+
+// ═══════════════════════════════════════
+// RANGE SYNC
+// ═══════════════════════════════════════
+document.querySelectorAll('input[type=range]').forEach(inp => {
+  inp.addEventListener('input', function() {
+    const rv2 = document.getElementById('radius-val2');
+    if (rv2 && this.closest('#scr-wreg3')) rv2.textContent = this.value;
+  });
+});
+
+// ═══════════════════════════════════════
+// SERVICE WORKER REGISTRATION
+// Only registers on real deployed HTTPS pages.
+// Silently skipped in sandboxed iframes (Claude preview, srcdoc, etc.)
+// and on non-HTTPS origins where SW is blocked anyway.
+// ═══════════════════════════════════════
+if ('serviceWorker' in navigator && !IN_SANDBOX && location.protocol === 'https:') {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js')
+      .then(reg => console.log('[GoCoolie] SW registered:', reg.scope))
+      .catch(err => console.warn('[GoCoolie] SW registration failed:', err));
+  });
+}
+
+// ═══════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════
+window.addEventListener('DOMContentLoaded', () => {
+  updateOnlineStatus();
+  styleWorkerCards();
+
+  // Apply no-nav immediately — splash is always the first screen
+  document.body.classList.add('no-nav');
+
+  // Render bottom nav for default user mode
+  setMode('user', false);
+  renderBottomNav('user');
+
+  // Handle hash routing on load (only on real pages, not sandboxed iframes)
+  if (!IN_SANDBOX) {
+    const hash = location.hash.replace('#', '');
+    if (hash && SCREENS[hash]) { navigate(hash); } else { navigate('splash'); }
+  } else {
+    navigate('splash');
+  }
+
+  // Keyboard navigation
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeSheet();
+    if (!IN_SANDBOX && e.altKey && e.key === 'ArrowLeft') {
+      try { history.back(); } catch (_) {}
+    }
+  });
+
+  // Prevent double-tap zoom on buttons (iOS)
+  let lastTouch = 0;
+  document.addEventListener('touchend', e => {
+    const now = Date.now();
+    if (now - lastTouch <= 300 && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') {
+      e.preventDefault();
+    }
+    lastTouch = now;
+  }, { passive: false });
+});
+</script>
+</body>
+</html>

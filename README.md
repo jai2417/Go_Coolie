@@ -1,73 +1,53 @@
-# React + TypeScript + Vite
+# Go Coolie — Hyperlocal Home Services Marketplace
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Full-stack React 19 + TypeScript + Vite + Tailwind CSS + Express + MySQL (XAMPP/MariaDB) + Supabase Auth + Leaflet application.
 
-Currently, two official plugins are available:
+## Project Structure
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- `src/` — React + TypeScript frontend (Customer Portal, Worker/Partner Portal, Protected Admin Portal)
+- `backend/` — Express REST API, magic-byte validated uploads, private KYC document streaming, DB-backed OTP, Razorpay webhook handler, MySQL (`mysql2`) persistence
+- `database/schema.sql` — Full MySQL / MariaDB schema (`utf8mb4_unicode_ci`, InnoDB)
+- `database/migrations/` — Idempotent incremental SQL migrations
+- `public/` — PWA `manifest.json`, `sw.js`, `favicon.svg`, and PNG icons (`public/icons/`)
+- `docs/DEPLOY.md` — Production deployment, HTTPS/Nginx, provider setup, and security checklist
 
-## React Compiler
+## Prerequisites
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- Node.js (v20+ LTS)
+- XAMPP (MySQL / MariaDB running on port `3306`)
 
-## Expanding the ESLint configuration
+## Local Setup & Run
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+1. **Database (XAMPP MySQL):**
+   Import `database/schema.sql` into MySQL (`gocoolie`). If upgrading an older local database, apply files in `database/migrations/` in order.
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+2. **Environment:**
+   Copy `.env.example` to `.env` (and configure `backend/.env` for backend-only secrets). Never commit `.env` files.
+   - For local Phone OTP testing without an SMS gateway, set `ALLOW_DEV_OTP=true` in `backend/.env` (forbidden when `NODE_ENV=production`).
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+3. **Install Dependencies:**
+   ```bash
+   npm install
+   npm --prefix backend install
+   ```
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+4. **Bootstrap Initial Admin (one-time):**
+   ```bash
+   ADMIN_EMAIL=admin@gocoolie.in ADMIN_PASSWORD="your-strong-12+-char-password" npm --prefix backend run bootstrap:admin
+   ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+5. **Start Backend API (port 5000):**
+   ```bash
+   npm run start:backend
+   ```
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+6. **Start Frontend Dev Server (port 5173):**
+   ```bash
+   npm run dev
+   ```
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+## Quality & Security Checks
+
+- Frontend build & typecheck: `npm run build`
+- Frontend lint: `npm run lint`
+- Backend security & authorization tests: `npm --prefix backend test`
