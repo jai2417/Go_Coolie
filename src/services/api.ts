@@ -1,3 +1,5 @@
+import { getTabItem } from '../lib/tabStorage';
+
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) || '/api';
 const ASSET_BASE = API_BASE.replace(/\/api\/?$/, '');
 
@@ -20,7 +22,7 @@ export class ApiError extends Error {
 }
 
 export function getStoredToken(): string | null {
-  return localStorage.getItem('gocoolie_token');
+  return getTabItem('gocoolie_token');
 }
 
 export async function apiRequest<T>(

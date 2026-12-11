@@ -4,10 +4,12 @@ import { AuthProvider } from './contexts/AuthContext';
 import { useAuth } from './hooks/useAuth';
 import { ToastProvider } from './contexts/ToastContext';
 import { AuthLoadingOverlay } from './components/AuthLoadingOverlay';
-import type { UserRole } from './types';
+import type { CustomerProfile, UserRole, WorkerProfile } from './types';
 
 import { LandingPage } from './pages/LandingPage';
 import { AuthPage } from './pages/AuthPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
+import { VerifyMobilePage } from './pages/VerifyMobilePage';
 import { AdminLoginPage } from './pages/admin/AdminLoginPage';
 
 import { CustomerLayout } from './pages/customer/CustomerLayout';
@@ -39,12 +41,36 @@ const RequireRole: React.FC<{ role: UserRole; children: React.ReactNode }> = ({
     return <AuthLoadingOverlay title="Loading Go Coolie..." />;
   }
   if (!session) {
-    return <Navigate to={role === 'admin' ? '/admin/login' : `/login?role=${role}`} replace />;
+    return <Navigate to={role === 'admin' ? '/admin/login' : `/login/${role}`} replace />;
   }
   if (session.role !== role) {
-    if (session.role === 'worker') return <Navigate to="/worker/dashboard" replace />;
+    if (session.role === 'worker') {
+      const w = session.user as WorkerProfile;
+      if (!w?.mobile_verified || !w?.phone) return <Navigate to="/verify-mobile" replace />;
+      return <Navigate to="/worker/dashboard" replace />;
+    }
     if (session.role === 'admin') return <Navigate to="/admin/dashboard" replace />;
+    const c = session.user as CustomerProfile;
+    if (!c?.mobile_verified || !c?.phone) return <Navigate to="/verify-mobile" replace />;
     return <Navigate to="/customer/home" replace />;
+  }
+
+  // Mandatory centralized Phone OTP verification gate for customers & workers
+  if (role === 'customer' || role === 'worker') {
+    const profile = session.user as CustomerProfile | WorkerProfile;
+    if (!profile?.mobile_verified || !profile?.phone) {
+      return <Navigate to="/verify-mobile" replace />;
+    }
+  }
+
+  return <>{children}</>;
+};
+
+const RequireWorkerProfileSetup: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { session } = useAuth();
+  const worker = session?.user as WorkerProfile | undefined;
+  if (!worker?.full_name?.trim() || !worker?.city_area?.trim()) {
+    return <Navigate to="/worker/onboarding" replace />;
   }
   return <>{children}</>;
 };
@@ -57,6 +83,10 @@ export const App: React.FC = () => {
           <Routes>
             <Route path="/" element={<LandingPage />} />
             <Route path="/login" element={<AuthPage />} />
+            <Route path="/login/customer" element={<AuthPage fixedRole="customer" />} />
+            <Route path="/login/worker" element={<AuthPage fixedRole="worker" />} />
+            <Route path="/verify-mobile" element={<VerifyMobilePage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/admin/login" element={<AdminLoginPage />} />
 
             {/* Customer Portal */}
@@ -88,10 +118,38 @@ export const App: React.FC = () => {
               }
             >
               <Route index element={<Navigate to="/worker/dashboard" replace />} />
-              <Route path="dashboard" element={<WorkerDashboardPage />} />
-              <Route path="jobs/:id" element={<WorkerJobDetailPage />} />
-              <Route path="messages" element={<WorkerMessagesPage />} />
-              <Route path="earnings" element={<WorkerEarningsPage />} />
+              <Route
+                path="dashboard"
+                element={
+                  <RequireWorkerProfileSetup>
+                    <WorkerDashboardPage />
+                  </RequireWorkerProfileSetup>
+                }
+              />
+              <Route
+                path="jobs/:id"
+                element={
+                  <RequireWorkerProfileSetup>
+                    <WorkerJobDetailPage />
+                  </RequireWorkerProfileSetup>
+                }
+              />
+              <Route
+                path="messages"
+                element={
+                  <RequireWorkerProfileSetup>
+                    <WorkerMessagesPage />
+                  </RequireWorkerProfileSetup>
+                }
+              />
+              <Route
+                path="earnings"
+                element={
+                  <RequireWorkerProfileSetup>
+                    <WorkerEarningsPage />
+                  </RequireWorkerProfileSetup>
+                }
+              />
               <Route path="onboarding" element={<WorkerOnboardingPage />} />
               <Route path="profile" element={<WorkerProfilePage />} />
             </Route>

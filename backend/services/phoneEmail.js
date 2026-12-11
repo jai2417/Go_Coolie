@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { withTransaction } from '../config/db.js';
-import { httpError, isValidIndianPhone } from '../utils/helpers.js';
+import { cleanStr, httpError, isValidIndianPhone } from '../utils/helpers.js';
+import { sanitizeSyncedUserRow } from './supabasePhone.js';
 
 export const ALLOWED_PHONE_EMAIL_HOSTS = new Set(['user.phone.email']);
 export const MAX_PHONE_EMAIL_RESPONSE_BYTES = 64 * 1024; // 64 KB
@@ -187,12 +188,92 @@ export async function verifyPhoneEmailAndPersist({
     const [updatedRows] = await conn.execute(`SELECT * FROM ${table} WHERE id = ? LIMIT 1`, [
       userId,
     ]);
-    const userRow = { ...updatedRows[0], role };
-    delete userRow.password_hash;
     return {
-      user: userRow,
+      user: sanitizeSyncedUserRow(updatedRows[0], role),
       country_code: profile.countryCode,
       phone: profile.phoneNumber,
+    };
+  });
+}
+
+/**
+ * Authenticate (login or register) a customer or worker using Phone.Email's verified
+ * user_json_url, with SSRF host pinning and single-use replay protection.
+ */
+export async function loginOrRegisterWithPhoneEmail({
+  role = 'customer',
+  userJsonUrl,
+  fullName = null,
+  withTransactionFn = withTransaction,
+  fetchFn = fetch,
+}) {
+  if (!['customer', 'worker'].includes(role)) {
+    throw httpError(400, 'Role must be customer or worker', 'INVALID_ROLE');
+  }
+
+  const profile = await fetchPhoneEmailProfile(userJsonUrl, fetchFn);
+  const urlHash = crypto.createHash('sha256').update(profile.safeUrl).digest('hex');
+  const table = role === 'worker' ? 'workers' : 'customers';
+  const defaultDisplay =
+    cleanStr(fullName, 120) ||
+    cleanStr([profile.firstName, profile.lastName].filter(Boolean).join(' '), 120) ||
+    `${role === 'worker' ? 'Partner' : 'Customer'} ${profile.phoneNumber.slice(-4)}`;
+
+  return await withTransactionFn(async (conn) => {
+    const [replayRows] = await conn.execute(
+      'SELECT id FROM verified_phone_email_urls WHERE url_hash = ? LIMIT 1 FOR UPDATE',
+      [urlHash]
+    );
+    if (replayRows.length) {
+      throw httpError(409, 'This Phone.Email verification link has already been used', 'VERIFICATION_REPLAY');
+    }
+
+    const [existingRows] = await conn.execute(
+      `SELECT * FROM ${table} WHERE phone = ? LIMIT 1 FOR UPDATE`,
+      [profile.phoneNumber]
+    );
+
+    let userId;
+    let isNewUser = false;
+
+    if (existingRows.length) {
+      const existing = existingRows[0];
+      if (!existing.is_active) {
+        throw httpError(403, 'This account has been deactivated by admin', 'ACCOUNT_INACTIVE');
+      }
+      userId = existing.id;
+      await conn.execute(
+        `UPDATE ${table}
+         SET phone_country_code = ?,
+             mobile_verified = 1,
+             mobile_verified_at = COALESCE(mobile_verified_at, NOW()),
+             full_name = CASE WHEN full_name = '' THEN ? ELSE full_name END
+         WHERE id = ?`,
+        [profile.countryCode, defaultDisplay, userId]
+      );
+    } else {
+      isNewUser = true;
+      const [inserted] = await conn.execute(
+        `INSERT INTO ${table}
+           (full_name, phone, phone_country_code, mobile_verified, mobile_verified_at)
+         VALUES (?, ?, ?, 1, NOW())`,
+        [defaultDisplay, profile.phoneNumber, profile.countryCode]
+      );
+      userId = inserted.insertId;
+    }
+
+    await conn.execute(
+      `INSERT INTO verified_phone_email_urls (url_hash, role, user_id, country_code, phone)
+       VALUES (?, ?, ?, ?, ?)`,
+      [urlHash, role, userId, profile.countryCode, profile.phoneNumber]
+    );
+
+    const [finalRows] = await conn.execute(`SELECT * FROM ${table} WHERE id = ? LIMIT 1`, [userId]);
+    return {
+      user: sanitizeSyncedUserRow(finalRows[0], role),
+      country_code: profile.countryCode,
+      phone: profile.phoneNumber,
+      isNewUser,
     };
   });
 }

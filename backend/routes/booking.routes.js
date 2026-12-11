@@ -86,7 +86,35 @@ function computeBookingTotal(booking, overrides = {}) {
   return Math.max(0, Math.round(raw * 100) / 100);
 }
 
-async function getFullBooking(bookingId) {
+export function sanitizeBookingForViewer(booking, viewerRole = null) {
+  if (!booking) return booking;
+  if (viewerRole === 'worker') {
+    return { ...booking, arrival_code: null };
+  }
+  return booking;
+}
+
+export function assertValidArrivalCode(expectedCode, providedCode) {
+  const expected = cleanStr(expectedCode, 8);
+  if (!expected) return;
+  const provided = cleanStr(providedCode, 8);
+  if (!provided) {
+    throw httpError(
+      400,
+      'Please enter the 4-digit arrival PIN shown in the customer app to start work',
+      'ARRIVAL_CODE_REQUIRED'
+    );
+  }
+  if (provided !== expected) {
+    throw httpError(
+      400,
+      'Arrival PIN does not match. Ask the customer for the 4-digit code shown in their app.',
+      'ARRIVAL_CODE_MISMATCH'
+    );
+  }
+}
+
+async function getFullBooking(bookingId, viewerRole = null) {
   const rows = await query(
     `SELECT b.*,
             s.name AS service_name, s.icon AS service_icon,
@@ -120,14 +148,17 @@ async function getFullBooking(bookingId) {
   const review = await query('SELECT * FROM reviews WHERE booking_id = ? LIMIT 1', [bookingId]);
   const commissionPercent = await getCommissionPercent();
 
-  return {
-    ...rows[0],
-    commission_percent: commissionPercent,
-    history,
-    quotations,
-    payment: payment[0] || null,
-    review: review[0] || null,
-  };
+  return sanitizeBookingForViewer(
+    {
+      ...rows[0],
+      commission_percent: commissionPercent,
+      history,
+      quotations,
+      payment: payment[0] || null,
+      review: review[0] || null,
+    },
+    viewerRole
+  );
 }
 
 // POST /api/bookings — Customer creates a service request (MANDATORY: verified customer mobile number!)
@@ -265,7 +296,7 @@ router.post(
       return newId;
     });
 
-    const full = await getFullBooking(bookingId);
+    const full = await getFullBooking(bookingId, 'worker');
     res.status(201).json({ booking: full });
   })
 );
@@ -317,14 +348,19 @@ router.get(
        ORDER BY b.id DESC`,
       [req.user.id, req.user.id]
     );
-    const directRequests = directRows.map((b) => ({
-      ...b,
-      is_direct_request: true,
-      distance_km: haversineKm(worker.latitude, worker.longitude, b.customer_lat, b.customer_lng),
-    }));
+    const directRequests = directRows.map((b) =>
+      sanitizeBookingForViewer(
+        {
+          ...b,
+          is_direct_request: true,
+          distance_km: haversineKm(worker.latitude, worker.longitude, b.customer_lat, b.customer_lng),
+        },
+        'worker'
+      )
+    );
 
     // Accepted / Active / Completed / Cancelled jobs owned by this worker
-    const myJobs = await query(
+    const myJobRows = await query(
       `SELECT b.*, s.name AS service_name, s.icon AS service_icon,
               c.full_name AS customer_name, c.phone AS customer_phone,
               p.status AS payment_status, p.method AS payment_method
@@ -336,6 +372,7 @@ router.get(
        ORDER BY FIELD(b.status, 'ACTIVE', 'ACCEPTED', 'COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_WORKER'), b.id DESC`,
       [req.user.id]
     );
+    const myJobs = myJobRows.map((b) => sanitizeBookingForViewer(b, 'worker'));
 
     let broadcastRequests = [];
     if (worker.is_available && worker.verification_status === 'APPROVED' && worker.mobile_verified) {
@@ -390,7 +427,7 @@ router.get(
   requireAuth('customer', 'worker', 'admin'),
   asyncHandler(async (req, res) => {
     const bookingId = Number(req.params.id);
-    const booking = await getFullBooking(bookingId);
+    const booking = await getFullBooking(bookingId, req.user.role);
     if (!booking) throw httpError(404, 'Booking not found');
 
     if (req.user.role === 'customer' && booking.customer_id !== req.user.id) {
@@ -494,7 +531,7 @@ router.post(
       );
     });
 
-    const full = await getFullBooking(bookingId);
+    const full = await getFullBooking(bookingId, 'worker');
     res.status(201).json({ booking: full });
   })
 );
@@ -658,7 +695,7 @@ router.patch(
       );
     });
 
-    const full = await getFullBooking(bookingId);
+    const full = await getFullBooking(bookingId, 'worker');
     res.json({ booking: full });
   })
 );
@@ -743,9 +780,7 @@ router.patch(
       if (booking.status !== 'ACCEPTED') {
         throw httpError(400, `Job must be ACCEPTED before starting (current: ${booking.status})`);
       }
-      if (providedCode && booking.arrival_code && providedCode !== booking.arrival_code) {
-        throw httpError(400, 'Arrival confirmation code does not match');
-      }
+      assertValidArrivalCode(booking.arrival_code, providedCode);
 
       const [wRows] = await conn.execute('SELECT full_name FROM workers WHERE id = ?', [req.user.id]);
       const workerName = wRows[0]?.full_name || 'Your worker';
@@ -768,7 +803,7 @@ router.patch(
       );
     });
 
-    const full = await getFullBooking(bookingId);
+    const full = await getFullBooking(bookingId, 'worker');
     res.json({ booking: full });
   })
 );
@@ -899,7 +934,7 @@ router.patch(
       );
     });
 
-    const full = await getFullBooking(bookingId);
+    const full = await getFullBooking(bookingId, 'worker');
     res.json({ booking: full });
   })
 );
@@ -952,7 +987,7 @@ router.patch(
       }
     });
 
-    const full = await getFullBooking(bookingId);
+    const full = await getFullBooking(bookingId, 'worker');
     res.json({ booking: full });
   })
 );
@@ -1138,7 +1173,7 @@ router.patch(
       );
     });
 
-    const full = await getFullBooking(bookingId);
+    const full = await getFullBooking(bookingId, 'worker');
     res.json({ booking: full });
   })
 );
@@ -1226,7 +1261,7 @@ router.patch(
       }
     });
 
-    const full = await getFullBooking(bookingId);
+    const full = await getFullBooking(bookingId, req.user.role);
     res.json({ booking: full });
   })
 );
@@ -1402,7 +1437,7 @@ router.post(
       );
     });
 
-    const full = await getFullBooking(bookingId);
+    const full = await getFullBooking(bookingId, 'worker');
     res.json({ booking: full });
   })
 );
@@ -1535,7 +1570,7 @@ router.post(
       );
     });
 
-    const full = await getFullBooking(bookingId);
+    const full = await getFullBooking(bookingId, 'worker');
     res.status(201).json({ booking: full });
   })
 );

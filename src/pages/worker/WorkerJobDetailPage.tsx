@@ -177,11 +177,16 @@ export const WorkerJobDetailPage: React.FC = () => {
 
   async function handleStartWork() {
     if (!booking) return;
+    const code = arrivalCodeInput.trim();
+    if (!/^\d{4}$/.test(code)) {
+      toast('Enter the 4-digit arrival PIN shown on the customer app before starting work', 'error');
+      return;
+    }
     setBusy(true);
     try {
       const res = await apiRequest<{ booking: Booking }>(`/bookings/${booking.id}/start`, {
         method: 'PATCH',
-        body: JSON.stringify({ arrival_code: arrivalCodeInput.trim() || undefined }),
+        body: JSON.stringify({ arrival_code: code }),
       });
       setBooking(res.booking);
       toast('Work started! Worker timer is now running.', 'success');
@@ -692,25 +697,28 @@ export const WorkerJobDetailPage: React.FC = () => {
           <div className="grid md:grid-cols-2 gap-5">
             <div className="gc-card p-5 space-y-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-mid">
-                Start Work (Moves to ACTIVE)
+                Start Work &amp; Verify Arrival PIN
               </h3>
               <p className="text-xs text-mid">
-                Enter the 4-digit arrival confirmation code shown on the customer&apos;s screen to
-                start the worker job timer.
+                Ask the customer for the 4-digit arrival PIN from their in-app notification or
+                booking screen to confirm arrival and start the job timer.
               </p>
               <input
+                type="tel"
+                inputMode="numeric"
                 className="gc-input font-mono-num tracking-widest text-center text-lg"
                 maxLength={4}
-                placeholder="4-digit arrival code"
+                placeholder="Enter 4-digit PIN"
                 value={arrivalCodeInput}
-                onChange={(e) => setArrivalCodeInput(e.target.value.replace(/\D/g, ''))}
+                onChange={(e) => setArrivalCodeInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
               />
               <button
-                disabled={busy}
+                type="button"
+                disabled={busy || arrivalCodeInput.trim().length !== 4}
                 onClick={handleStartWork}
-                className="gc-btn-sage w-full py-3 text-xs flex items-center justify-center gap-2"
+                className="gc-btn-sage w-full py-3 text-xs flex items-center justify-center gap-2 disabled:opacity-60"
               >
-                <Play className="w-4 h-4" /> Start Work &amp; Timer
+                <Play className="w-4 h-4" /> Verify PIN &amp; Start Work
               </button>
             </div>
 

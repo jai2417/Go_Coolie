@@ -83,14 +83,22 @@ test('End-to-end: direct worker notification, worker amount adjustments, complet
     assert.equal(acceptRes.status, 200);
     const acceptBody = await acceptRes.json();
     assert.equal(acceptBody.booking.status, 'ACCEPTED');
+    assert.equal(acceptBody.booking.arrival_code, null);
     assert.equal(Number(acceptBody.booking.quoted_amount), 550);
     assert.equal(Number(acceptBody.booking.parts_amount), 100);
 
-    // 4. Worker starts job using arrival code
+    // 4. Customer views arrival code on their booking, then worker starts job using that 4-digit PIN
+    const custBookingRes = await fetch(`http://localhost:5000/api/bookings/${bookingId}`, {
+      headers: { Authorization: `Bearer ${custToken}` },
+    });
+    assert.equal(custBookingRes.status, 200);
+    const custBookingBody = await custBookingRes.json();
+    assert.ok(custBookingBody.booking.arrival_code, 'Customer must receive arrival PIN');
+
     const startRes = await fetch(`http://localhost:5000/api/bookings/${bookingId}/start`, {
       method: 'PATCH',
       headers: { Authorization: `Bearer ${workerToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ arrival_code: acceptBody.booking.arrival_code }),
+      body: JSON.stringify({ arrival_code: custBookingBody.booking.arrival_code }),
     });
     assert.equal(startRes.status, 200);
 

@@ -16,17 +16,16 @@ import {
 } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/security.js';
 import {
-  isPhoneOtpEnabled,
-  isSmsProviderConfigured,
-  issueOtpChallenge,
-  verifyOtpChallenge,
-} from '../services/otp.js';
+  loginOrRegisterWithPhoneEmail,
+  verifyPhoneEmailAndPersist,
+} from '../services/phoneEmail.js';
 import {
-  getWidgetClientConfig,
-  isMsg91WidgetConfigured,
-  loginOrRegisterWithMsg91Widget,
-} from '../services/msg91Widget.js';
-import { verifyPhoneEmailAndPersist } from '../services/phoneEmail.js';
+  registerVerifiedAccountWithSupabasePhone,
+  resetPasswordWithSupabasePhone,
+  sanitizeSyncedUserRow,
+  syncSupabaseUserProfile,
+  verifySupabasePhoneForAccount,
+} from '../services/supabasePhone.js';
 
 const router = express.Router();
 
@@ -44,31 +43,87 @@ const otpVerifyLimiter = createRateLimiter({
   message: 'Too many OTP verification attempts. Please try again later.',
 });
 
-function sanitizeUserRow(row, role) {
-  if (!row) return null;
-  const copy = { ...row, role };
-  delete copy.password_hash;
-  return copy;
-}
-
 // GET /api/auth/providers — Public capability discovery for auth & payment methods
 router.get('/providers', (_req, res) => {
   const hasRazorpay = Boolean(
     env.razorpay.keyId && env.razorpay.keySecret && env.razorpay.webhookSecret
   );
-  const widgetConfig = getWidgetClientConfig(env);
+  const supabaseConfigured = Boolean(env.supabase.url && env.supabase.anonKey);
+  const phoneEmailEnabled = Boolean(env.phoneEmail.clientId);
   res.json({
-    phone_otp_enabled: isPhoneOtpEnabled(env) || isMsg91WidgetConfigured(env),
-    sms_provider_configured: isSmsProviderConfigured(env) || isMsg91WidgetConfigured(env),
-    msg91_widget: widgetConfig,
+    phone_otp_enabled: supabaseConfigured,
+    phone_otp_provider: 'supabase_twilio_verify',
+    otp_length: env.supabase.otpLength,
     phone_email: {
-      enabled: Boolean(env.phoneEmail.clientId),
+      enabled: phoneEmailEnabled,
       clientId: env.phoneEmail.clientId,
     },
-    supabase_configured: Boolean(env.supabase.url && env.supabase.anonKey),
+    supabase_configured: supabaseConfigured,
     online_payments_enabled: hasRazorpay,
   });
 });
+
+// POST /api/auth/check-registration — Pre-validate email & mobile uniqueness before sending OTP
+router.post(
+  '/check-registration',
+  authBurstLimiter,
+  asyncHandler(async (req, res) => {
+    const { role = 'customer', email, phone } = req.body || {};
+    if (!['customer', 'worker'].includes(role)) {
+      throw httpError(400, 'Registration is only permitted for customer or worker roles');
+    }
+    const cleanEmail = cleanStr(email, 191).toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      throw httpError(400, 'Valid email address is required');
+    }
+    if (!isValidIndianPhone(phone)) {
+      throw httpError(400, 'Please enter a valid 10-digit Indian mobile number starting with 6-9');
+    }
+    const cleanPhone = normalizePhone(phone);
+    const table = role === 'worker' ? 'workers' : 'customers';
+
+    const dupEmail = await query(`SELECT id FROM ${table} WHERE email = ? LIMIT 1`, [cleanEmail]);
+    if (dupEmail.length) {
+      throw httpError(409, 'An account with this email already exists', 'EMAIL_ALREADY_IN_USE');
+    }
+    const dupPhone = await query(`SELECT id FROM ${table} WHERE phone = ? LIMIT 1`, [cleanPhone]);
+    if (dupPhone.length) {
+      throw httpError(409, 'An account with this mobile number already exists', 'PHONE_ALREADY_IN_USE');
+    }
+    res.json({ available: true, phone: cleanPhone });
+  })
+);
+
+// POST /api/auth/login-phone-email — Passwordless sign-in or registration via Phone.Email OTP
+router.post(
+  '/login-phone-email',
+  authBurstLimiter,
+  asyncHandler(async (req, res) => {
+    const {
+      role = 'customer',
+      user_json_url: userJsonUrl,
+      full_name: fullName,
+    } = req.body || {};
+
+    const result = await loginOrRegisterWithPhoneEmail({
+      role,
+      userJsonUrl,
+      fullName,
+    });
+    const token = signAppToken({
+      id: result.user.id,
+      role,
+      supabase_uid: result.user.supabase_uid || undefined,
+    });
+
+    res.json({
+      token,
+      role,
+      user: result.user,
+      isNewUser: result.isNewUser,
+    });
+  })
+);
 
 // POST /api/auth/verify-phone — Verify Phone.Email user_json_url server-side & save verified mobile
 router.post(
@@ -92,82 +147,94 @@ router.post(
   })
 );
 
-// POST /api/auth/login-msg91-widget — Verify MSG91 widget access token and sign in / register
+// POST /api/auth/verify-supabase-phone — Verify Supabase Auth phone OTP session & mark mobile_verified = 1
 router.post(
-  '/login-msg91-widget',
+  '/verify-supabase-phone',
+  requireAuth('customer', 'worker'),
   otpVerifyLimiter,
   asyncHandler(async (req, res) => {
-    const { role = 'customer', phone, access_token: accessToken, full_name: fullName } =
-      req.body || {};
-    const userRow = await loginOrRegisterWithMsg91Widget({
-      role,
-      phone,
-      accessToken,
-      fullName,
+    const updatedUser = await verifySupabasePhoneForAccount({
+      role: req.user.role,
+      userId: req.user.id,
+      accessToken: req.body?.access_token,
+      phoneFromRequest: req.body?.phone || null,
+      fullName: req.body?.full_name || null,
       cfg: env,
     });
-    const token = signAppToken({ id: userRow.id, role });
-    res.json({ token, role, user: userRow });
+    res.json({
+      ok: true,
+      mobile_verified: Boolean(updatedUser.mobile_verified),
+      country_code: updatedUser.phone_country_code || '+91',
+      phone: updatedUser.phone,
+      user: updatedUser,
+    });
   })
 );
 
-// POST /api/auth/supabase-sync — Sync verified Supabase user (Google OAuth or Email) with MySQL profile
+// POST /api/auth/register-verified — Persist customer/worker profile only after verified Supabase phone OTP
+router.post(
+  '/register-verified',
+  authBurstLimiter,
+  asyncHandler(async (req, res) => {
+    const {
+      access_token: accessToken,
+      role = 'customer',
+      full_name: fullName,
+      email,
+      password,
+      city_area: cityArea,
+      primary_service_slug: primaryServiceSlug,
+      custom_profession: customProfession,
+    } = req.body || {};
+
+    const userRow = await registerVerifiedAccountWithSupabasePhone({
+      accessToken,
+      role,
+      fullName,
+      email,
+      password,
+      cityArea,
+      primaryServiceSlug,
+      customProfession,
+      cfg: env,
+    });
+    const token = signAppToken({
+      id: userRow.id,
+      role,
+      supabase_uid: userRow.supabase_uid || undefined,
+    });
+    res.status(201).json({ token, role, user: userRow });
+  })
+);
+
+// POST /api/auth/supabase-sync — Sync verified Supabase user (Google OAuth, Email, or Phone OTP) with MySQL profile
 router.post(
   '/supabase-sync',
+  authBurstLimiter,
   asyncHandler(async (req, res) => {
-    const { access_token: accessToken, role = 'customer' } = req.body || {};
-    if (!['customer', 'worker'].includes(role)) {
-      throw httpError(400, 'Role must be customer or worker', 'INVALID_ROLE');
-    }
-
-    const sbUser = await verifySupabaseAccessToken(accessToken);
-    if (!sbUser || !sbUser.id) {
-      throw httpError(401, 'Invalid or unverified Supabase access token', 'SUPABASE_INVALID');
-    }
-
-    const supabaseUid = sbUser.id;
-    const email = sbUser.email ? cleanStr(sbUser.email, 191).toLowerCase() : null;
-    const fullName =
-      cleanStr(
-        sbUser.user_metadata?.full_name ||
-          sbUser.user_metadata?.name ||
-          (email ? email.split('@')[0] : 'GoCoolie User'),
-        120
-      ) || 'GoCoolie User';
-    const avatarUrl = cleanStr(sbUser.user_metadata?.avatar_url || '', 512) || null;
-    const table = role === 'worker' ? 'workers' : 'customers';
-
-    // Prevent duplicate profiles by matching supabase_uid OR email
-    let existing = await query(`SELECT * FROM ${table} WHERE supabase_uid = ? LIMIT 1`, [supabaseUid]);
-    if (!existing.length && email) {
-      existing = await query(`SELECT * FROM ${table} WHERE email = ? LIMIT 1`, [email]);
-    }
-
-    let userRow;
-    if (existing.length) {
-      await query(
-        `UPDATE ${table}
-         SET supabase_uid = COALESCE(supabase_uid, ?),
-             email = COALESCE(email, ?),
-             full_name = CASE WHEN full_name = '' THEN ? ELSE full_name END,
-             avatar_url = COALESCE(avatar_url, ?)
-         WHERE id = ?`,
-        [supabaseUid, email, fullName, avatarUrl, existing[0].id]
-      );
-      const updated = await query(`SELECT * FROM ${table} WHERE id = ?`, [existing[0].id]);
-      userRow = updated[0];
-    } else {
-      const insertSql =
-        role === 'worker'
-          ? `INSERT INTO workers (supabase_uid, email, full_name, avatar_url) VALUES (?, ?, ?, ?)`
-          : `INSERT INTO customers (supabase_uid, email, full_name, avatar_url) VALUES (?, ?, ?, ?)`;
-      const result = await query(insertSql, [supabaseUid, email, fullName, avatarUrl]);
-      const created = await query(`SELECT * FROM ${table} WHERE id = ?`, [result.insertId]);
-      userRow = created[0];
-    }
-
-    const token = signAppToken({ id: userRow.id, role, supabase_uid: supabaseUid });
-    res.json({ token, role, user: sanitizeUserRow(userRow, role) });
+    const {
+      access_token: accessToken,
+      role = 'customer',
+      full_name: fullName,
+      city_area: cityArea,
+      primary_service_slug: primaryServiceSlug,
+      custom_profession: customProfession,
+    } = req.body || {};
+    const userRow = await syncSupabaseUserProfile({
+      accessToken,
+      role,
+      fullName,
+      cityArea,
+      primaryServiceSlug,
+      customProfession,
+      cfg: env,
+    });
+    const token = signAppToken({
+      id: userRow.id,
+      role,
+      supabase_uid: userRow.supabase_uid || undefined,
+    });
+    res.json({ token, role, user: userRow });
   })
 );
 
@@ -252,7 +319,7 @@ router.post(
 
     const rows = await query(`SELECT * FROM ${table} WHERE id = ?`, [insertId]);
     const token = signAppToken({ id: insertId, role });
-    res.status(201).json({ token, role, user: sanitizeUserRow(rows[0], role) });
+    res.status(201).json({ token, role, user: sanitizeSyncedUserRow(rows[0], role) });
   })
 );
 
@@ -297,7 +364,7 @@ router.post(
     }
 
     const token = signAppToken({ id: rows[0].id, role });
-    res.json({ token, role, user: sanitizeUserRow(rows[0], role) });
+    res.json({ token, role, user: sanitizeSyncedUserRow(rows[0], role) });
   })
 );
 
@@ -326,78 +393,105 @@ router.post(
     res.json({
       token,
       role: 'admin',
-      user: sanitizeUserRow(rows[0], 'admin'),
+      user: sanitizeSyncedUserRow(rows[0], 'admin'),
     });
   })
 );
 
-// POST /api/auth/send-otp — Generate & send 6-digit OTP for Customer/Worker phone login
+// POST /api/auth/change-password — Authenticated password change for customer, worker, or admin
 router.post(
-  '/send-otp',
+  '/change-password',
+  requireAuth('customer', 'worker', 'admin'),
   authBurstLimiter,
   asyncHandler(async (req, res) => {
-    const { role = 'customer', phone } = req.body || {};
-    if (!['customer', 'worker'].includes(role)) {
-      throw httpError(400, 'OTP login is only available for customer or worker');
-    }
-    if (!isValidIndianPhone(phone)) {
-      throw httpError(400, 'Please enter a valid 10-digit mobile number');
-    }
-    const cleanPhone = normalizePhone(phone);
-    const ipAddress = req.ip || req.socket?.remoteAddress || 'unknown';
+    const { id, role } = req.user;
+    const currentPassword = String(req.body?.current_password || '');
+    const newPassword = String(req.body?.new_password || '');
+    const minLen = role === 'admin' ? 8 : 6;
 
-    try {
-      const result = await issueOtpChallenge({
-        role,
-        phone: cleanPhone,
-        ipAddress,
-        cfg: env,
-      });
-      res.json(result);
-    } catch (err) {
-      if (err?.retryAfter) {
-        res.setHeader('Retry-After', String(err.retryAfter));
-      }
-      throw err;
+    if (newPassword.length < minLen) {
+      throw httpError(400, `New password must be at least ${minLen} characters`);
     }
+
+    const table = role === 'admin' ? 'admin_users' : role === 'worker' ? 'workers' : 'customers';
+    const rows = await query(`SELECT id, password_hash FROM ${table} WHERE id = ? LIMIT 1`, [id]);
+    if (!rows.length) {
+      throw httpError(404, 'Account not found');
+    }
+
+    if (rows[0].password_hash) {
+      if (!currentPassword) {
+        throw httpError(400, 'Current password is required');
+      }
+      const matches = await bcrypt.compare(currentPassword, rows[0].password_hash);
+      if (!matches) {
+        throw httpError(401, 'Current password is incorrect');
+      }
+      if (currentPassword === newPassword) {
+        throw httpError(400, 'New password must be different from your current password');
+      }
+    }
+
+    const newHash = await bcrypt.hash(newPassword, 12);
+    await query(`UPDATE ${table} SET password_hash = ? WHERE id = ?`, [newHash, id]);
+    res.json({ ok: true, has_password: true });
   })
 );
 
-// POST /api/auth/verify-otp — Verify 6-digit OTP and sign in / create MySQL profile
+// POST /api/auth/sync-supabase-password — Sync password hash into MySQL after Supabase recovery
 router.post(
-  '/verify-otp',
-  otpVerifyLimiter,
+  '/sync-supabase-password',
+  authBurstLimiter,
   asyncHandler(async (req, res) => {
-    const { role = 'customer', phone, otp, full_name } = req.body || {};
+    const { access_token: accessToken, role = 'customer', new_password: newPasswordRaw } =
+      req.body || {};
     if (!['customer', 'worker'].includes(role)) {
-      throw httpError(400, 'Invalid portal role');
+      throw httpError(400, 'Role must be customer or worker');
     }
-    if (!isValidIndianPhone(phone)) {
-      throw httpError(400, 'Valid 10-digit mobile number is required');
+    const newPassword = String(newPasswordRaw || '');
+    if (newPassword.length < 6) {
+      throw httpError(400, 'New password must be at least 6 characters');
     }
-    const cleanPhone = normalizePhone(phone);
-    await verifyOtpChallenge({ role, phone: cleanPhone, otp, cfg: env });
+
+    const sbUser = await verifySupabaseAccessToken(accessToken);
+    if (!sbUser || !sbUser.id) {
+      throw httpError(401, 'Invalid or expired recovery session');
+    }
 
     const table = role === 'worker' ? 'workers' : 'customers';
-    let rows = await query(`SELECT * FROM ${table} WHERE phone = ? LIMIT 1`, [cleanPhone]);
-    let userRow;
-    if (rows.length) {
-      if (!rows[0].is_active) {
-        throw httpError(403, 'This account has been deactivated by admin');
-      }
-      userRow = rows[0];
-    } else {
-      const displayName = cleanStr(full_name, 120) || (role === 'worker' ? 'GoCoolie Partner' : 'GoCoolie Customer');
-      const result = await query(
-        `INSERT INTO ${table} (full_name, phone) VALUES (?, ?)`,
-        [displayName, cleanPhone]
-      );
-      rows = await query(`SELECT * FROM ${table} WHERE id = ?`, [result.insertId]);
-      userRow = rows[0];
+    const email = sbUser.email ? cleanStr(sbUser.email, 191).toLowerCase() : null;
+    let rows = await query(`SELECT id FROM ${table} WHERE supabase_uid = ? LIMIT 1`, [sbUser.id]);
+    if (!rows.length && email) {
+      rows = await query(`SELECT id FROM ${table} WHERE email = ? LIMIT 1`, [email]);
+    }
+    if (!rows.length) {
+      throw httpError(404, 'No matching GoCoolie account found for this email');
     }
 
-    const token = signAppToken({ id: userRow.id, role });
-    res.json({ token, role, user: sanitizeUserRow(userRow, role) });
+    const newHash = await bcrypt.hash(newPassword, 12);
+    await query(
+      `UPDATE ${table} SET password_hash = ?, supabase_uid = COALESCE(supabase_uid, ?) WHERE id = ?`,
+      [newHash, sbUser.id, rows[0].id]
+    );
+    res.json({ ok: true });
+  })
+);
+
+// POST /api/auth/forgot-password/supabase-phone-reset — Reset password via verified Supabase Phone OTP session
+router.post(
+  '/forgot-password/supabase-phone-reset',
+  otpVerifyLimiter,
+  asyncHandler(async (req, res) => {
+    const { role = 'customer', phone, access_token: accessToken, new_password: newPassword } =
+      req.body || {};
+    const result = await resetPasswordWithSupabasePhone({
+      role,
+      phone,
+      accessToken,
+      newPassword,
+      cfg: env,
+    });
+    res.json(result);
   })
 );
 
@@ -412,7 +506,7 @@ router.get(
     if (!rows.length) {
       throw httpError(404, 'Profile not found');
     }
-    res.json({ role, user: sanitizeUserRow(rows[0], role) });
+    res.json({ role, user: sanitizeSyncedUserRow(rows[0], role) });
   })
 );
 

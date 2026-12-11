@@ -1,14 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Loader2, ShieldAlert, Smartphone } from 'lucide-react';
-import { apiRequest } from '../services/api';
+import { CheckCircle2, Edit2, Loader2, ShieldAlert, Smartphone } from 'lucide-react';
+import { useAuth, type ProfilePhoneOtpFlow } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
+import { apiRequest } from '../services/api';
 import {
-  extractMsg91AccessToken,
-  extractMsg91FailureMessage,
-  loadMsg91SdkOnce,
-  watchMsg91OverlayClose,
-} from '../lib/msg91Sdk';
-import { PhoneEmailButton } from './PhoneEmailButton';
+  getConfiguredOtpLength,
+  isValidIndianMobile,
+  normalizeIndianPhoneDigits,
+} from '../lib/phone';
+import { OtpVerificationCard } from './OtpVerificationCard';
 import type { CustomerProfile, WorkerProfile } from '../types';
 
 interface MobileOtpVerifierProps {
@@ -30,14 +30,31 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
   highlightError,
   onVerified,
 }) => {
+  const { sendProfilePhoneOtp, verifyProfilePhoneOtp } = useAuth();
   const { toast } = useToast();
-  const [status, setStatus] = useState<'idle' | 'loading' | 'verifying_server' | 'error'>('idle');
+  const [status, setStatus] = useState<'idle' | 'sending' | 'otp_sent' | 'verifying' | 'error'>(
+    'idle'
+  );
+  const [resending, setResending] = useState(false);
+  const [editingNumber, setEditingNumber] = useState(false);
+  const [activeFlow, setActiveFlow] = useState<ProfilePhoneOtpFlow>('sms');
+  const [otpLength, setOtpLength] = useState<number>(() => getConfiguredOtpLength());
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [cooldownSec, setCooldownSec] = useState(0);
   const inFlightRef = useRef(false);
 
-  const cleanPhone = phone.replace(/\D/g, '').slice(0, 10);
-  const currentlyVerified = Boolean(isVerified && verifiedPhone && cleanPhone === verifiedPhone);
+  const cleanPhone = normalizeIndianPhoneDigits(phone);
+  const currentlyVerified = Boolean(
+    !editingNumber && isVerified && verifiedPhone && cleanPhone === verifiedPhone
+  );
+
+  useEffect(() => {
+    apiRequest<{ otp_length?: number }>('/auth/providers')
+      .then((res) => {
+        if (res.otp_length) setOtpLength(res.otp_length);
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (cooldownSec <= 0) return;
@@ -45,122 +62,68 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
     return () => clearInterval(t);
   }, [cooldownSec]);
 
-  async function handleStartVerification() {
-    if (inFlightRef.current) return;
-    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+  async function handleSendOtp() {
+    if (inFlightRef.current || cooldownSec > 0) return;
+    if (!isValidIndianMobile(cleanPhone)) {
       const msg = 'Enter a valid 10-digit Indian mobile number starting with 6-9.';
       setErrorMsg(msg);
       toast(msg, 'error');
       return;
     }
 
+    const isResend = status === 'otp_sent';
     inFlightRef.current = true;
-    setStatus('loading');
+    if (isResend) setResending(true);
+    else setStatus('sending');
     setErrorMsg(null);
 
     try {
-      const widgetCfg = await apiRequest<{ enabled: boolean; widgetId: string; tokenAuth: string }>(
-        '/otp/widget-config'
-      );
-      const resolvedWidgetId =
-        (import.meta.env.VITE_MSG91_WIDGET_ID as string | undefined)?.trim() || widgetCfg.widgetId;
-      const resolvedTokenAuth =
-        (import.meta.env.VITE_MSG91_CLIENT_TOKEN as string | undefined)?.trim() ||
-        widgetCfg.tokenAuth;
-
-      if (!widgetCfg.enabled || !resolvedWidgetId || !resolvedTokenAuth) {
-        throw new Error(
-          'MSG91 OTP Widget is not configured yet (set VITE_MSG91_WIDGET_ID, VITE_MSG91_CLIENT_TOKEN, and backend MSG91_AUTHKEY).'
-        );
-      }
-
-      const challenge = await apiRequest<{
-        ok: boolean;
-        identifier: string;
-        cooldown_seconds: number;
-      }>('/otp/start-challenge', {
-        method: 'POST',
-        body: JSON.stringify({ phone: cleanPhone }),
-      });
-
-      setCooldownSec(challenge.cooldown_seconds || 30);
-
-      await loadMsg91SdkOnce();
-      if (typeof window.initSendOTP !== 'function') {
-        throw new Error('MSG91 OTP widget failed to initialize.');
-      }
-
-      let completed = false;
-      const stopWatch = watchMsg91OverlayClose(() => {
-        if (!completed) {
-          completed = true;
-          inFlightRef.current = false;
-          setStatus('idle');
-        }
-      });
-
-      window.initSendOTP({
-        widgetId: resolvedWidgetId,
-        tokenAuth: resolvedTokenAuth,
-        identifier: challenge.identifier,
-        exposeMethods: false,
-        success: async (data) => {
-          completed = true;
-          stopWatch();
-          const accessToken = extractMsg91AccessToken(data);
-          if (!accessToken) {
-            inFlightRef.current = false;
-            setStatus('error');
-            setErrorMsg('MSG91 did not return a valid verification token.');
-            return;
-          }
-
-          setStatus('verifying_server');
-          try {
-            const res = await apiRequest<{
-              ok: boolean;
-              user: CustomerProfile | WorkerProfile;
-            }>('/otp/verify-widget', {
-              method: 'POST',
-              body: JSON.stringify({
-                access_token: accessToken,
-                phone: cleanPhone,
-              }),
-            });
-            onVerified(res.user);
-            setStatus('idle');
-            setErrorMsg(null);
-            toast('Mobile number verified successfully!', 'success');
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : 'Server OTP verification failed';
-            setStatus('error');
-            setErrorMsg(msg);
-            toast(msg, 'error');
-          } finally {
-            inFlightRef.current = false;
-          }
-        },
-        failure: (error) => {
-          completed = true;
-          stopWatch();
-          inFlightRef.current = false;
-          const msg = extractMsg91FailureMessage(error);
-          setStatus('error');
-          setErrorMsg(msg);
-          toast(msg, 'warning');
-        },
-      });
+      const flow = await sendProfilePhoneOtp(cleanPhone);
+      setActiveFlow(flow);
+      setCooldownSec(60);
+      setStatus('otp_sent');
+      toast(`OTP sent via SMS to +91 ${cleanPhone}`, 'success');
     } catch (err) {
-      inFlightRef.current = false;
-      const msg = err instanceof Error ? err.message : 'Unable to start OTP verification';
-      setStatus('error');
+      const msg = err instanceof Error ? err.message : 'Unable to send OTP via Twilio Verify.';
+      if (!isResend) setStatus('error');
       setErrorMsg(msg);
       toast(msg, 'error');
+    } finally {
+      setResending(false);
+      inFlightRef.current = false;
+    }
+  }
+
+  async function handleVerifyOtp(otpCode: string, activeLen: number) {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setStatus('verifying');
+    setErrorMsg(null);
+
+    try {
+      const updatedUser = await verifyProfilePhoneOtp(cleanPhone, otpCode, activeFlow, {
+        otpLength: activeLen,
+      });
+      setEditingNumber(false);
+      setStatus('idle');
+      setCooldownSec(0);
+      if (updatedUser.phone) {
+        onPhoneChange(updatedUser.phone);
+      }
+      onVerified(updatedUser);
+      toast('Mobile number verified successfully!', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'OTP verification failed';
+      setStatus('otp_sent');
+      setErrorMsg(msg);
+      toast(msg, 'error');
+    } finally {
+      inFlightRef.current = false;
     }
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <label className="block text-[11px] font-bold uppercase text-mid">
           Mobile Number * (10 digits)
@@ -179,82 +142,121 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
       <div className="flex flex-col sm:flex-row gap-2">
         <div className="flex flex-1 gap-2">
           <div className="px-3 py-3 rounded-[12px] border-[1.5px] border-border bg-white text-xs font-bold text-charcoal shrink-0 flex items-center">
-            🇮🇳 +91
+            🇮🇳 {verifiedCountryCode || '+91'}
           </div>
           <input
             required
             type="tel"
+            inputMode="numeric"
             maxLength={10}
-            readOnly={currentlyVerified}
-            className={`gc-input ${currentlyVerified ? 'bg-parchment/70 cursor-not-allowed' : ''} ${highlightError && !currentlyVerified ? 'border-terra' : ''}`}
+            readOnly={currentlyVerified || status === 'otp_sent' || status === 'verifying'}
+            className={`gc-input ${
+              currentlyVerified || status === 'otp_sent' ? 'bg-parchment/70 cursor-not-allowed' : ''
+            } ${highlightError && !currentlyVerified ? 'border-terra' : ''}`}
             placeholder="9876543210"
             value={cleanPhone}
             onChange={(e) => {
-              if (currentlyVerified) return;
+              if (currentlyVerified || status === 'otp_sent' || status === 'verifying') return;
               setErrorMsg(null);
               onPhoneChange(e.target.value.replace(/\D/g, '').slice(0, 10));
             }}
           />
         </div>
 
-        <button
-          type="button"
-          disabled={
-            currentlyVerified ||
-            status === 'loading' ||
-            status === 'verifying_server' ||
-            cooldownSec > 0
-          }
-          onClick={handleStartVerification}
-          className={`px-4 py-3 rounded-[12px] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-all ${
-            currentlyVerified
-              ? 'bg-sage-light text-sage-d border border-sage cursor-default'
-              : 'gc-btn-gold disabled:opacity-60'
-          }`}
-        >
-          {status === 'loading' || status === 'verifying_server' ? (
-            <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>
-                {status === 'verifying_server' ? 'Confirming...' : 'Opening OTP...'}
-              </span>
-            </>
-          ) : currentlyVerified ? (
-            <>
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Verified</span>
-            </>
-          ) : cooldownSec > 0 ? (
-            <span>Resend in {cooldownSec}s</span>
-          ) : (
-            <>
-              <Smartphone className="w-3.5 h-3.5" />
-              <span>Verify Mobile</span>
-            </>
-          )}
-        </button>
+        {currentlyVerified ? (
+          <button
+            type="button"
+            onClick={() => {
+              setEditingNumber(true);
+              setStatus('idle');
+              setErrorMsg(null);
+            }}
+            className="px-4 py-3 rounded-[12px] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 bg-sage-light text-sage-d border border-sage hover:border-walnut transition-all"
+          >
+            <Edit2 className="w-3.5 h-3.5" />
+            <span>Change Number</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={status === 'sending' || status === 'verifying' || cooldownSec > 0}
+            onClick={handleSendOtp}
+            className="gc-btn-gold px-4 py-3 rounded-[12px] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-all disabled:opacity-60"
+          >
+            {status === 'sending' ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Sending OTP...</span>
+              </>
+            ) : cooldownSec > 0 && status !== 'otp_sent' ? (
+              <span>Resend in {cooldownSec}s</span>
+            ) : (
+              <>
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>Verify Mobile</span>
+              </>
+            )}
+          </button>
+        )}
       </div>
 
-      {!currentlyVerified && (
+      {status === 'otp_sent' || status === 'verifying' ? (
+        <OtpVerificationCard
+          phoneDigits={cleanPhone}
+          title="Confirm Mobile Change OTP"
+          subtitle={`Enter the SMS verification code sent via Supabase (${
+            activeFlow === 'phone_change' ? 'Phone Update' : 'SMS OTP'
+          })`}
+          otpLength={otpLength}
+          cooldownSeconds={cooldownSec || 60}
+          submitting={status === 'verifying'}
+          resending={resending}
+          errorMessage={errorMsg}
+          submitLabel="Confirm & Save Mobile"
+          onVerify={handleVerifyOtp}
+          onResend={handleSendOtp}
+          onEditPhone={() => {
+            setStatus('idle');
+            setErrorMsg(null);
+          }}
+        />
+      ) : null}
+
+      {currentlyVerified ? (
+        <p className="text-[11px] text-sage-d font-medium">
+          Verified mobile ({verifiedCountryCode || '+91'} {verifiedPhone}). Click Change Number to
+          update and re-verify via OTP.
+        </p>
+      ) : status !== 'otp_sent' && status !== 'verifying' ? (
         <p className="text-[11px] text-mid">
           {verifiedPhone && cleanPhone !== verifiedPhone
-            ? 'Changing your mobile number resets verification. Click Verify Mobile to confirm the new number.'
-            : 'Click Verify Mobile to receive a one-time SMS code via MSG91.'}
+            ? 'New number requires OTP verification before saving. Click Verify Mobile.'
+            : 'Click Verify Mobile to receive a one-time SMS code via Supabase Auth (Twilio Verify).'}
         </p>
+      ) : null}
+
+      {editingNumber && verifiedPhone && status === 'idle' && (
+        <button
+          type="button"
+          onClick={() => {
+            setEditingNumber(false);
+            setErrorMsg(null);
+            onPhoneChange(verifiedPhone);
+          }}
+          className="text-[11px] font-bold text-mid hover:underline"
+        >
+          Cancel number change
+        </button>
       )}
 
-      {errorMsg && (
-        <div className="p-2.5 rounded-md bg-terra-light border border-terra/30 text-terra text-xs font-medium">
+      {errorMsg && status !== 'otp_sent' && status !== 'verifying' && (
+        <div
+          role="alert"
+          className="p-2.5 rounded-md bg-terra-light border border-terra/30 text-terra text-xs font-medium"
+        >
           {errorMsg}
         </div>
       )}
-
-      <PhoneEmailButton
-        isVerified={Boolean(isVerified)}
-        verifiedCountryCode={verifiedCountryCode || '+91'}
-        verifiedPhone={verifiedPhone}
-        onVerified={onVerified}
-      />
     </div>
   );
 };

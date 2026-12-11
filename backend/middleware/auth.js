@@ -7,17 +7,48 @@ export function signAppToken(payload) {
   return jwt.sign(payload, env.jwtSecret, { expiresIn: '7d' });
 }
 
-export async function verifySupabaseAccessToken(accessToken) {
+export async function verifySupabaseAccessToken(
+  accessToken,
+  { requireFreshUser = false, cfg = env, fetchFn = fetch } = {}
+) {
   if (!accessToken) return null;
 
-  // 1. Try local HMAC verification if SUPABASE_JWT_SECRET is provided
-  if (env.supabase.jwtSecret) {
+  // When fresh user confirmation is needed (e.g. phone_confirmed_at check) and Supabase REST is configured,
+  // query Supabase /auth/v1/user directly for authoritative verification state.
+  if (requireFreshUser && cfg.supabase?.url && cfg.supabase?.anonKey) {
     try {
-      const decoded = jwt.verify(accessToken, env.supabase.jwtSecret);
+      const resp = await fetchFn(`${cfg.supabase.url.replace(/\/$/, '')}/auth/v1/user`, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          apikey: cfg.supabase.anonKey,
+        },
+      });
+      if (resp.ok) {
+        return await resp.json();
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  // 1. Try local HMAC verification if SUPABASE_JWT_SECRET is provided
+  if (cfg.supabase?.jwtSecret) {
+    try {
+      const decoded = jwt.verify(accessToken, cfg.supabase.jwtSecret);
+      const amrMethods = Array.isArray(decoded.amr)
+        ? decoded.amr.map((item) => (typeof item === 'string' ? item : item?.method))
+        : [];
+      const hasPhoneOtpProof =
+        Boolean(decoded.phone_confirmed_at) ||
+        Boolean(decoded.phone && (amrMethods.includes('otp') || decoded.user_metadata?.phone_verified));
       return {
         id: decoded.sub,
         email: decoded.email || null,
+        phone: decoded.phone || null,
+        phone_confirmed_at: decoded.phone_confirmed_at || (hasPhoneOtpProof ? new Date().toISOString() : null),
         user_metadata: decoded.user_metadata || {},
+        app_metadata: decoded.app_metadata || {},
       };
     } catch {
       // Fall through to Supabase /auth/v1/user if configured
@@ -25,15 +56,19 @@ export async function verifySupabaseAccessToken(accessToken) {
   }
 
   // 2. Verify via Supabase Auth REST endpoint if SUPABASE_URL & anon key are configured
-  if (env.supabase.url && env.supabase.anonKey) {
-    const resp = await fetch(`${env.supabase.url.replace(/\/$/, '')}/auth/v1/user`, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        apikey: env.supabase.anonKey,
-      },
-    });
-    if (resp.ok) {
-      return await resp.json();
+  if (cfg.supabase?.url && cfg.supabase?.anonKey) {
+    try {
+      const resp = await fetchFn(`${cfg.supabase.url.replace(/\/$/, '')}/auth/v1/user`, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          apikey: cfg.supabase.anonKey,
+        },
+      });
+      if (resp.ok) {
+        return await resp.json();
+      }
+    } catch {
+      return null;
     }
   }
 

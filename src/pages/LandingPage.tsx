@@ -1,17 +1,41 @@
 import React, { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
+import type { CustomerProfile, WorkerProfile } from '../types';
 
 export const LandingPage: React.FC = () => {
   const { session, loading } = useAuth();
   const navigate = useNavigate();
-  const [step, setStep] = useState<'splash' | 'role'>('splash');
+  const [params] = useSearchParams();
+
+  const initialStep = params.get('step') === 'role' ? 'role' : 'splash';
+  const initialIntent = params.get('intent') === 'register' ? 'register' : 'login';
+
+  const [step, setStep] = useState<'splash' | 'role'>(initialStep);
+  const [intent, setIntent] = useState<'register' | 'login'>(initialIntent);
 
   if (!loading && session) {
-    if (session.role === 'worker') return <Navigate to="/worker/dashboard" replace />;
     if (session.role === 'admin') return <Navigate to="/admin/dashboard" replace />;
+    const prof = session.user as CustomerProfile | WorkerProfile;
+    if (!prof?.mobile_verified || !prof?.phone) {
+      return <Navigate to="/verify-mobile" replace />;
+    }
+    if (session.role === 'worker') {
+      const w = prof as WorkerProfile;
+      return <Navigate to={w.city_area?.trim() ? '/worker/dashboard' : '/worker/onboarding'} replace />;
+    }
     return <Navigate to="/customer/home" replace />;
+  }
+
+  function openRoleSelect(selectedIntent: 'register' | 'login') {
+    setIntent(selectedIntent);
+    setStep('role');
+  }
+
+  function handleSelectRole(selectedRole: 'customer' | 'worker') {
+    const modeQuery = intent === 'register' ? '?mode=register' : '';
+    navigate(`/login/${selectedRole}${modeQuery}`);
   }
 
   return (
@@ -52,14 +76,14 @@ export const LandingPage: React.FC = () => {
           <div className="space-y-3">
             <button
               type="button"
-              onClick={() => setStep('role')}
+              onClick={() => openRoleSelect('register')}
               className="gc-btn-gold w-full py-4 text-[15px]"
             >
               Get Started
             </button>
             <button
               type="button"
-              onClick={() => navigate('/login?role=customer')}
+              onClick={() => openRoleSelect('login')}
               className="w-full py-4 rounded-[18px] border-2 border-gold text-gold font-bold text-[15px] hover:bg-gold-light transition-colors"
             >
               I already have an account
@@ -69,25 +93,43 @@ export const LandingPage: React.FC = () => {
       ) : (
         <main className="max-w-lg w-full mx-auto my-auto py-8 animate-fade-up">
           <h1 className="font-display text-3xl text-walnut text-center mb-1.5 leading-tight">
-            How can
-            <br />
-            Go Coolie help?
+            {intent === 'login' ? (
+              <>
+                Welcome back to
+                <br />
+                Go Coolie
+              </>
+            ) : (
+              <>
+                How can
+                <br />
+                Go Coolie help?
+              </>
+            )}
           </h1>
-          <p className="text-xs text-mid text-center mb-8">Choose your role to get started</p>
+          <p className="text-xs text-mid text-center mb-8">
+            {intent === 'login'
+              ? 'Choose your account type to sign in'
+              : 'Choose your role to get started'}
+          </p>
 
           <div className="space-y-3.5">
             <button
               type="button"
-              onClick={() => navigate('/login?role=customer')}
+              onClick={() => handleSelectRole('customer')}
               className="w-full text-left bg-white border-2 border-gold hover:bg-gold-light rounded-[22px] p-6 flex items-center gap-4 transition-all shadow-card"
             >
               <div className="w-16 h-16 rounded-[18px] bg-gold-light flex items-center justify-center text-3xl shrink-0">
                 🏠
               </div>
               <div className="flex-1">
-                <div className="text-[17px] font-bold text-charcoal mb-1">I need a service</div>
+                <div className="text-[17px] font-bold text-charcoal mb-1">
+                  {intent === 'login' ? 'Customer Account' : 'I need a service'}
+                </div>
                 <div className="text-xs text-mid leading-relaxed">
-                  Book trusted workers for AC repair, cleaning, plumbing &amp; more
+                  {intent === 'login'
+                    ? 'Sign in as a customer to book & track home services'
+                    : 'Book trusted workers for AC repair, cleaning, plumbing & more'}
                 </div>
               </div>
               <span className="text-2xl text-gold">›</span>
@@ -95,16 +137,20 @@ export const LandingPage: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => navigate('/login?role=worker')}
+              onClick={() => handleSelectRole('worker')}
               className="w-full text-left bg-white border-2 border-sage hover:bg-sage-light rounded-[22px] p-6 flex items-center gap-4 transition-all shadow-card"
             >
               <div className="w-16 h-16 rounded-[18px] bg-sage-light flex items-center justify-center text-3xl shrink-0">
                 🔧
               </div>
               <div className="flex-1">
-                <div className="text-[17px] font-bold text-charcoal mb-1">I provide a service</div>
+                <div className="text-[17px] font-bold text-charcoal mb-1">
+                  {intent === 'login' ? 'Worker / Partner Account' : 'I provide a service'}
+                </div>
                 <div className="text-xs text-mid leading-relaxed">
-                  Register as a verified worker, get job requests &amp; earn money
+                  {intent === 'login'
+                    ? 'Sign in as a worker partner to manage jobs & earnings'
+                    : 'Register as a verified worker, get job requests & earn money'}
                 </div>
               </div>
               <span className="text-2xl text-sage">›</span>

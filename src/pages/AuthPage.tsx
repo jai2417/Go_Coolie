@@ -1,17 +1,20 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft, KeyRound, Loader2, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import { isSupabaseConfigured } from '../lib/supabase';
-import { apiRequest } from '../services/api';
 import {
-  extractMsg91AccessToken,
-  extractMsg91FailureMessage,
-  loadMsg91SdkOnce,
-  watchMsg91OverlayClose,
-} from '../lib/msg91Sdk';
+  getConfiguredOtpLength,
+  isValidIndianMobile,
+  isValidOtpCode,
+  normalizeIndianPhoneDigits,
+} from '../lib/phone';
+import { apiRequest } from '../services/api';
 import { AuthLoadingOverlay } from '../components/AuthLoadingOverlay';
+import { PasswordInput } from '../components/PasswordInput';
+import { OtpVerificationCard } from '../components/OtpVerificationCard';
+import type { CustomerProfile, WorkerProfile } from '../types';
 
 const PROFESSION_OPTIONS = [
   { slug: 'ac', label: 'AC Repair & HVAC' },
@@ -26,36 +29,50 @@ const PROFESSION_OPTIONS = [
   { slug: 'other', label: 'Other (Custom Profession)' },
 ];
 
-export const AuthPage: React.FC = () => {
+interface AuthPageProps {
+  fixedRole?: 'customer' | 'worker';
+}
+
+export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
   const [params] = useSearchParams();
-  const initialRole = params.get('role') === 'worker' ? 'worker' : 'customer';
+  const role: 'customer' | 'worker' =
+    fixedRole || (params.get('role') === 'worker' ? 'worker' : 'customer');
+  const initialMode = params.get('mode') === 'register' ? 'register' : 'login';
 
   const {
     session,
     loading: authLoading,
     loginWithEmail,
-    registerWithEmail,
+    checkRegistrationAvailability,
+    completeVerifiedRegistration,
     sendPhoneOtp,
     verifyPhoneOtp,
-    loginWithMsg91Widget,
     loginWithGoogle,
+    sendPasswordResetEmail,
+    sendPasswordResetPhoneOtp,
+    resetPasswordWithPhoneOtp,
   } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
 
-  const [role, setRole] = useState<'customer' | 'worker'>(initialRole);
-  const [authTab, setAuthTab] = useState<'phone' | 'email'>('phone');
-  const [emailMode, setEmailMode] = useState<'login' | 'register'>('login');
+  const [authTab, setAuthTab] = useState<'phone' | 'email'>(() =>
+    initialMode === 'register' ? 'phone' : 'email'
+  );
+  const [emailModeOverride, setEmailModeOverride] = useState<'login' | 'register' | null>(null);
+  const emailMode = emailModeOverride ?? initialMode;
+  const setEmailMode = setEmailModeOverride;
+  const [forgotMode, setForgotMode] = useState(false);
+  const [forgotChannel, setForgotChannel] = useState<'email' | 'mobile'>('email');
 
-  // Phone OTP flow (matching v2 scr-login & scr-otp)
-  const [otpStage, setOtpStage] = useState(false);
+  // Mandatory OTP stage (shared by Phone OTP login/register and Email+Mobile register)
+  const [otpFlowMode, setOtpFlowMode] = useState<'phone_auth' | 'email_register' | null>(null);
   const [phone, setPhone] = useState('');
-  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
-  const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
-  const [otpSeconds, setOtpSeconds] = useState(30);
-  const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const [otpLength, setOtpLength] = useState<number>(() => getConfiguredOtpLength());
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [otpSuccess, setOtpSuccess] = useState<string | null>(null);
+  const [resendingOtp, setResendingOtp] = useState(false);
 
-  // Email flow
+  // Registration & login form state
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [emailPhone, setEmailPhone] = useState('');
@@ -63,30 +80,36 @@ export const AuthPage: React.FC = () => {
   const [cityArea, setCityArea] = useState('');
   const [serviceSlug, setServiceSlug] = useState('ac');
   const [customProfession, setCustomProfession] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [phoneOtpEnabled, setPhoneOtpEnabled] = useState<boolean>(true);
-  const [msg91Widget, setMsg91Widget] = useState<{
-    enabled: boolean;
-    widgetId: string;
-    tokenAuth: string;
-  } | null>(null);
+  const [phoneOtpEnabled, setPhoneOtpEnabled] = useState<boolean>(isSupabaseConfigured);
+
+  // Forgot password fields
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetEmailSent, setResetEmailSent] = useState(false);
+  const [resetPhone, setResetPhone] = useState('');
+  const [resetOtpSent, setResetOtpSent] = useState(false);
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetOtpSeconds, setResetOtpSeconds] = useState(0);
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
 
   useEffect(() => {
     apiRequest<{
       phone_otp_enabled: boolean;
-      msg91_widget?: { enabled: boolean; widgetId: string; tokenAuth: string };
+      supabase_configured?: boolean;
+      otp_length?: number;
     }>('/auth/providers')
       .then((res) => {
-        setPhoneOtpEnabled(Boolean(res.phone_otp_enabled));
-        if (res.msg91_widget) {
-          setMsg91Widget(res.msg91_widget);
-        }
-        if (!res.phone_otp_enabled) {
-          setAuthTab('email');
+        setPhoneOtpEnabled(Boolean(res.phone_otp_enabled && isSupabaseConfigured));
+        if (res.otp_length) {
+          setOtpLength(res.otp_length);
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        setPhoneOtpEnabled(isSupabaseConfigured);
+      });
   }, []);
 
   const isOAuthCallback =
@@ -95,14 +118,21 @@ export const AuthPage: React.FC = () => {
       window.location.search.includes('code='));
 
   useEffect(() => {
-    if (!otpStage || otpSeconds <= 0) return;
-    const t = setInterval(() => setOtpSeconds((s) => Math.max(0, s - 1)), 1000);
+    if (!resetOtpSent || resetOtpSeconds <= 0) return;
+    const t = setInterval(() => setResetOtpSeconds((s) => Math.max(0, s - 1)), 1000);
     return () => clearInterval(t);
-  }, [otpStage, otpSeconds]);
+  }, [resetOtpSent, resetOtpSeconds]);
 
   if (session) {
-    if (session.role === 'worker') return <Navigate to="/worker/dashboard" replace />;
     if (session.role === 'admin') return <Navigate to="/admin/dashboard" replace />;
+    const prof = session.user as CustomerProfile | WorkerProfile;
+    if (!prof?.mobile_verified || !prof?.phone) {
+      return <Navigate to="/verify-mobile" replace />;
+    }
+    if (session.role === 'worker') {
+      const w = prof as WorkerProfile;
+      return <Navigate to={w.city_area?.trim() ? '/worker/dashboard' : '/worker/onboarding'} replace />;
+    }
     return <Navigate to="/customer/home" replace />;
   }
 
@@ -124,159 +154,264 @@ export const AuthPage: React.FC = () => {
     );
   }
 
-  async function handleSendOtp(e?: React.FormEvent) {
-    if (e) e.preventDefault();
-    if (!/^[6-9]\d{9}$/.test(phone)) {
-      toast('Please enter a valid 10-digit Indian mobile number', 'error');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const widgetId =
-        (import.meta.env.VITE_MSG91_WIDGET_ID as string | undefined)?.trim() ||
-        msg91Widget?.widgetId ||
-        '';
-      const tokenAuth =
-        (import.meta.env.VITE_MSG91_CLIENT_TOKEN as string | undefined)?.trim() ||
-        msg91Widget?.tokenAuth ||
-        '';
-
-      if (msg91Widget?.enabled && widgetId && tokenAuth) {
-        await loadMsg91SdkOnce();
-        if (typeof window.initSendOTP !== 'function') {
-          throw new Error('MSG91 OTP widget failed to initialize.');
-        }
-
-        let completed = false;
-        const stopWatch = watchMsg91OverlayClose(() => {
-          if (!completed) {
-            completed = true;
-            setSubmitting(false);
-          }
-        });
-
-        window.initSendOTP({
-          widgetId,
-          tokenAuth,
-          identifier: `91${phone}`,
-          exposeMethods: false,
-          success: async (data) => {
-            completed = true;
-            stopWatch();
-            const accessToken = extractMsg91AccessToken(data);
-            if (!accessToken) {
-              setSubmitting(false);
-              toast('MSG91 did not return a valid verification token.', 'error');
-              return;
-            }
-            try {
-              await loginWithMsg91Widget(role, phone, accessToken);
-              toast('Welcome to Go Coolie!', 'success');
-              navigate(role === 'worker' ? '/worker/onboarding' : '/customer/home');
-            } catch (err) {
-              toast(err instanceof Error ? err.message : 'OTP login failed', 'error');
-            } finally {
-              setSubmitting(false);
-            }
-          },
-          failure: (error) => {
-            completed = true;
-            stopWatch();
-            setSubmitting(false);
-            toast(extractMsg91FailureMessage(error), 'warning');
-          },
-        });
-        return;
-      }
-
-      const res = await sendPhoneOtp(role, phone);
-      setDevOtpHint(res.dev_otp || null);
-      setOtpDigits(['', '', '', '', '', '']);
-      setOtpSeconds(30);
-      setOtpStage(true);
-      toast(`OTP sent to +91 ${phone}`, 'success');
-      setTimeout(() => otpRefs.current[0]?.focus(), 100);
-      setSubmitting(false);
-    } catch (err) {
-      setSubmitting(false);
-      toast(err instanceof Error ? err.message : 'Unable to send OTP', 'error');
+  function navigateAfterVerifiedAuth(user: CustomerProfile | WorkerProfile) {
+    if (role === 'worker') {
+      const w = user as WorkerProfile;
+      navigate(w.city_area?.trim() ? '/worker/dashboard' : '/worker/onboarding', { replace: true });
+    } else {
+      navigate('/customer/home', { replace: true });
     }
   }
 
-  async function handleVerifyOtp() {
-    const code = otpDigits.join('');
-    if (!/^\d{6}$/.test(code)) {
-      toast('Please enter all 6 OTP digits', 'error');
+  async function handleSendPhoneTabOtp(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    if (submitting || resendingOtp) return;
+
+    setFormError(null);
+    setOtpError(null);
+    setOtpSuccess(null);
+
+    const cleanPhone = normalizeIndianPhoneDigits(phone);
+    if (!isValidIndianMobile(cleanPhone)) {
+      const msg = 'Please enter a valid 10-digit Indian mobile number starting with 6-9.';
+      setFormError(msg);
+      toast(msg, 'error');
       return;
     }
+    if (emailMode === 'register' && !fullName.trim()) {
+      const msg = 'Please enter your full name before requesting OTP.';
+      setFormError(msg);
+      toast(msg, 'error');
+      return;
+    }
+
+    const isResend = otpFlowMode === 'phone_auth';
+    if (isResend) setResendingOtp(true);
+    else setSubmitting(true);
+
+    try {
+      await sendPhoneOtp(cleanPhone);
+      setOtpFlowMode('phone_auth');
+      toast(`OTP sent via SMS to +91 ${cleanPhone}`, 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to send OTP via Twilio Verify.';
+      setFormError(msg);
+      setOtpError(msg);
+      toast(msg, 'error');
+    } finally {
+      setSubmitting(false);
+      setResendingOtp(false);
+    }
+  }
+
+  async function handleEmailSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (submitting) return;
+    setFormError(null);
+    setOtpError(null);
+    setOtpSuccess(null);
+
+    if (emailMode === 'login') {
+      setSubmitting(true);
+      try {
+        await loginWithEmail(role, email.trim(), password);
+        toast('Welcome back to Go Coolie!', 'success');
+        // Note: <RequireRole> or session effect handles verified vs unverified /verify-mobile redirect
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Authentication failed';
+        setFormError(msg);
+        toast(msg, 'error');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    // REGISTRATION WITH MOBILE NUMBER: Mandatory OTP via Supabase Auth before creating/navigating
+    const cleanPhone = normalizeIndianPhoneDigits(emailPhone);
+    if (!fullName.trim()) {
+      const msg = 'Full name is required.';
+      setFormError(msg);
+      toast(msg, 'error');
+      return;
+    }
+    if (!isValidIndianMobile(cleanPhone)) {
+      const msg = 'Please enter a valid 10-digit Indian mobile number (+91) to receive OTP.';
+      setFormError(msg);
+      toast(msg, 'error');
+      return;
+    }
+    if (password.length < 6) {
+      const msg = 'Password must be at least 6 characters.';
+      setFormError(msg);
+      toast(msg, 'error');
+      return;
+    }
+    if (role === 'worker' && serviceSlug === 'other' && !customProfession.trim()) {
+      const msg = 'Please specify your custom profession.';
+      setFormError(msg);
+      toast(msg, 'error');
+      return;
+    }
+
     setSubmitting(true);
     try {
-      await verifyPhoneOtp(role, phone, code);
-      toast('Welcome to Go Coolie!', 'success');
-      navigate(role === 'worker' ? '/worker/onboarding' : '/customer/home');
+      await checkRegistrationAvailability(role, email.trim(), cleanPhone);
+      await sendPhoneOtp(cleanPhone);
+      setPhone(cleanPhone);
+      setOtpFlowMode('email_register');
+      toast(`OTP sent via SMS to +91 ${cleanPhone}`, 'success');
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'OTP verification failed', 'error');
+      const msg =
+        err instanceof Error ? err.message : 'Unable to request OTP for registration.';
+      setFormError(msg);
+      toast(msg, 'error');
     } finally {
       setSubmitting(false);
     }
   }
 
-  function handleOtpChange(idx: number, val: string) {
-    const clean = val.replace(/\D/g, '');
-    const next = [...otpDigits];
-    next[idx] = clean ? clean.charAt(clean.length - 1) : '';
-    setOtpDigits(next);
-    if (next[idx] && idx < 5) {
-      otpRefs.current[idx + 1]?.focus();
-    }
-  }
-
-  function handleOtpKeyDown(idx: number, e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Backspace' && !otpDigits[idx] && idx > 0) {
-      otpRefs.current[idx - 1]?.focus();
-    } else if (e.key === 'ArrowLeft' && idx > 0) {
-      otpRefs.current[idx - 1]?.focus();
-    } else if (e.key === 'ArrowRight' && idx < 5) {
-      otpRefs.current[idx + 1]?.focus();
-    }
-  }
-
-  function handleOtpPaste(e: React.ClipboardEvent<HTMLInputElement>) {
-    e.preventDefault();
-    const text = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
-    if (!text) return;
-    const next = ['', '', '', '', '', ''];
-    text.split('').forEach((c, i) => {
-      next[i] = c;
-    });
-    setOtpDigits(next);
-    otpRefs.current[Math.min(text.length - 1, 5)]?.focus();
-  }
-
-  async function handleEmailSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleOtpVerifySubmit(otpCode: string, activeLen: number) {
+    if (submitting) return;
+    setOtpError(null);
+    setOtpSuccess(null);
     setSubmitting(true);
+
     try {
-      if (emailMode === 'login') {
-        await loginWithEmail(role, email.trim(), password);
-        toast('Welcome back to Go Coolie!', 'success');
-        navigate(role === 'worker' ? '/worker/dashboard' : '/customer/home');
-      } else {
-        await registerWithEmail(role, {
+      if (otpFlowMode === 'email_register') {
+        const cleanPhone = normalizeIndianPhoneDigits(emailPhone || phone);
+        const created = await completeVerifiedRegistration({
+          role,
           full_name: fullName.trim(),
           email: email.trim(),
           password,
-          phone: emailPhone.trim() || undefined,
+          phone: cleanPhone,
+          otp: otpCode,
+          otpLength: activeLen,
           city_area: role === 'worker' ? cityArea.trim() : undefined,
           primary_service_slug: role === 'worker' ? serviceSlug : undefined,
           custom_profession:
             role === 'worker' && serviceSlug === 'other' ? customProfession.trim() : undefined,
         });
-        toast('Account created!', 'success');
-        navigate(role === 'worker' ? '/worker/onboarding' : '/customer/home');
+        setOtpSuccess('Mobile verified and account saved!');
+        toast('Mobile verified! Welcome to Go Coolie.', 'success');
+        navigateAfterVerifiedAuth(created.user as CustomerProfile | WorkerProfile);
+        return;
       }
+
+      const cleanPhone = normalizeIndianPhoneDigits(phone);
+      const synced = await verifyPhoneOtp(role, cleanPhone, otpCode, {
+        otpLength: activeLen,
+        fullName: fullName.trim() || undefined,
+        cityArea: role === 'worker' ? cityArea.trim() : undefined,
+        primaryServiceSlug: role === 'worker' ? serviceSlug : undefined,
+        customProfession:
+          role === 'worker' && serviceSlug === 'other' ? customProfession.trim() : undefined,
+      });
+      setOtpSuccess('Mobile verified!');
+      toast('Welcome to Go Coolie!', 'success');
+      navigateAfterVerifiedAuth(synced.user as CustomerProfile | WorkerProfile);
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Authentication failed', 'error');
+      const msg = err instanceof Error ? err.message : 'OTP verification failed';
+      setOtpError(msg);
+      toast(msg, 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleResendActiveOtp() {
+    if (submitting || resendingOtp) return;
+    setOtpError(null);
+    setResendingOtp(true);
+    try {
+      const targetPhone = normalizeIndianPhoneDigits(
+        otpFlowMode === 'email_register' ? emailPhone || phone : phone
+      );
+      await sendPhoneOtp(targetPhone);
+      toast(`New OTP sent to +91 ${targetPhone}`, 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to resend OTP';
+      setOtpError(msg);
+      toast(msg, 'error');
+    } finally {
+      setResendingOtp(false);
+    }
+  }
+
+  async function handleForgotEmailSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!resetEmail.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      await sendPasswordResetEmail(role, resetEmail.trim());
+      setResetEmailSent(true);
+      toast('Password reset link sent to your email!', 'success');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to send reset link', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleSendResetPhoneOtp() {
+    if (submitting || resetOtpSeconds > 0) return;
+    const cleanPhone = normalizeIndianPhoneDigits(resetPhone);
+    if (!isValidIndianMobile(cleanPhone)) {
+      toast('Please enter a valid 10-digit mobile number', 'error');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await sendPasswordResetPhoneOtp(cleanPhone);
+      setResetOtp('');
+      setResetOtpSent(true);
+      setResetOtpSeconds(60);
+      toast(`OTP sent to +91 ${cleanPhone}`, 'success');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Unable to send OTP', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleForgotMobileReset(e: React.FormEvent) {
+    e.preventDefault();
+    if (submitting) return;
+    const cleanPhone = normalizeIndianPhoneDigits(resetPhone);
+    if (!isValidIndianMobile(cleanPhone)) {
+      toast('Please enter a valid 10-digit mobile number', 'error');
+      return;
+    }
+    if (!resetOtpSent) {
+      await handleSendResetPhoneOtp();
+      return;
+    }
+    if (!isValidOtpCode(resetOtp)) {
+      toast(`Please enter the ${otpLength}-digit OTP`, 'error');
+      return;
+    }
+    if (resetNewPassword.length < 6) {
+      toast('New password must be at least 6 characters', 'error');
+      return;
+    }
+    if (resetNewPassword !== resetConfirmPassword) {
+      toast('New password and confirm password do not match', 'error');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await resetPasswordWithPhoneOtp(role, cleanPhone, resetOtp, resetNewPassword, otpLength);
+      toast('Password updated! You can now sign in with your new password.', 'success');
+      setForgotMode(false);
+      setResetPhone('');
+      setResetOtp('');
+      setResetOtpSent(false);
+      setResetNewPassword('');
+      setResetConfirmPassword('');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Password reset failed', 'error');
     } finally {
       setSubmitting(false);
     }
@@ -293,87 +428,246 @@ export const AuthPage: React.FC = () => {
     }
   }
 
-  if (otpStage) {
-    const allFilled = otpDigits.every((d) => /^\d$/.test(d));
+  if (otpFlowMode) {
+    const activeDigits = normalizeIndianPhoneDigits(
+      otpFlowMode === 'email_register' ? emailPhone || phone : phone
+    );
     return (
       <div className="min-h-screen bg-parchment flex flex-col justify-center p-5">
+        <div className="max-w-md w-full mx-auto">
+          <OtpVerificationCard
+            phoneDigits={activeDigits}
+            title={
+              otpFlowMode === 'email_register'
+                ? 'Verify Mobile to Complete Signup'
+                : 'Verify your mobile number'
+            }
+            subtitle={
+              otpFlowMode === 'email_register'
+                ? `Your ${role === 'worker' ? 'worker partner' : 'customer'} profile will only be created after OTP confirmation`
+                : `Enter the verification code sent to sign in as ${role === 'worker' ? 'Worker Partner' : 'Customer'}`
+            }
+            otpLength={otpLength}
+            submitting={submitting}
+            resending={resendingOtp}
+            errorMessage={otpError}
+            successMessage={otpSuccess}
+            submitLabel={
+              otpFlowMode === 'email_register'
+                ? 'Verify OTP & Create Account'
+                : 'Verify OTP & Continue'
+            }
+            onVerify={handleOtpVerifySubmit}
+            onResend={handleResendActiveOtp}
+            onEditPhone={() => {
+              setOtpFlowMode(null);
+              setOtpError(null);
+              setOtpSuccess(null);
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (forgotMode) {
+    return (
+      <div className="min-h-screen bg-parchment flex flex-col justify-center p-4 sm:p-6">
         <div className="max-w-md w-full mx-auto gc-card p-6 sm:p-8 animate-fade-up">
           <button
             type="button"
-            onClick={() => setOtpStage(false)}
-            className="w-9 h-9 rounded-md bg-gold-light text-walnut flex items-center justify-center mb-5"
-            aria-label="Go back"
+            onClick={() => {
+              setForgotMode(false);
+              setResetEmailSent(false);
+              setResetOtpSent(false);
+              setResetOtp('');
+            }}
+            className="w-9 h-9 rounded-md bg-gold-light text-walnut inline-flex items-center justify-center mb-5"
+            aria-label="Back to sign in"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
 
-          <div className="text-4xl text-center mb-3">📱</div>
-          <h1 className="font-display text-2xl text-walnut text-center mb-1">
-            Verify your number
-          </h1>
-          <p className="text-xs text-mid text-center mb-6">
-            OTP sent to +91 <span className="font-semibold text-charcoal">{phone}</span>
-          </p>
-
-          {devOtpHint && (
-            <div className="mb-4 p-2.5 rounded-md bg-gold-light border border-gold-medium text-center text-xs text-walnut">
-              Dev Mode OTP (configure MSG91/Twilio for SMS):{' '}
-              <strong className="font-mono-num tracking-widest">{devOtpHint}</strong>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="w-10 h-10 rounded-md bg-gold-light text-walnut flex items-center justify-center">
+              <KeyRound className="w-5 h-5" />
             </div>
-          )}
-
-          <div className="flex justify-center gap-2 mb-3">
-            {otpDigits.map((d, idx) => (
-              <input
-                key={idx}
-                ref={(el) => {
-                  otpRefs.current[idx] = el;
-                }}
-                type="tel"
-                inputMode="numeric"
-                maxLength={1}
-                value={d}
-                onChange={(e) => handleOtpChange(idx, e.target.value)}
-                onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                onPaste={handleOtpPaste}
-                className={`gc-otp-box ${d ? 'filled' : ''}`}
-                aria-label={`OTP digit ${idx + 1}`}
-              />
-            ))}
+            <div>
+              <h1 className="font-display text-2xl text-walnut leading-none">Reset Password</h1>
+              <p className="text-xs text-mid mt-1">
+                {role === 'worker' ? 'Worker / Partner Account' : 'Customer Account'}
+              </p>
+            </div>
           </div>
 
-          <div className="text-center text-xs text-mid mb-6">
-            {otpSeconds > 0 ? (
-              <>
-                Resend in{' '}
-                <span className="font-bold text-gold font-mono-num">
-                  00:{String(otpSeconds).padStart(2, '0')}
-                </span>
-              </>
-            ) : (
-              <span className="font-bold text-terra">Expired</span>
-            )}
-          </div>
-
-          <button
-            type="button"
-            disabled={!allFilled || submitting}
-            onClick={handleVerifyOtp}
-            className="gc-btn-gold w-full py-3.5 text-sm"
-          >
-            {submitting ? 'Verifying...' : 'Verify & Continue'}
-          </button>
-
-          <div className="text-center mt-4 text-xs text-mid">
-            Didn&apos;t get OTP?{' '}
+          <div className="flex border-b border-border mb-5 text-xs font-bold">
             <button
               type="button"
-              onClick={() => handleSendOtp()}
-              className="text-gold font-bold hover:underline"
+              onClick={() => setForgotChannel('email')}
+              className={`flex-1 pb-2.5 border-b-2 transition-colors ${
+                forgotChannel === 'email'
+                  ? 'border-gold text-walnut'
+                  : 'border-transparent text-muted'
+              }`}
             >
-              Resend
+              ✉️ Email Link
+            </button>
+            <button
+              type="button"
+              onClick={() => setForgotChannel('mobile')}
+              className={`flex-1 pb-2.5 border-b-2 transition-colors ${
+                forgotChannel === 'mobile'
+                  ? 'border-gold text-walnut'
+                  : 'border-transparent text-muted'
+              }`}
+            >
+              📱 Mobile OTP
             </button>
           </div>
+
+          {forgotChannel === 'email' ? (
+            resetEmailSent ? (
+              <div className="p-4 rounded-lg bg-sage-light border border-sage text-xs text-sage-d space-y-2">
+                <div className="font-bold">Reset email sent!</div>
+                <p>
+                  Check your inbox for <strong>{resetEmail}</strong> and follow the link to set a new
+                  password.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotMode(false);
+                    setResetEmailSent(false);
+                  }}
+                  className="text-walnut font-bold underline"
+                >
+                  Return to sign in
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleForgotEmailSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
+                    Registered Email Address *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    className="gc-input"
+                    placeholder="you@example.com"
+                    value={resetEmail}
+                    onChange={(e) => setResetEmail(e.target.value)}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="gc-btn-gold w-full py-3.5 text-sm inline-flex items-center justify-center gap-2"
+                >
+                  {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>{submitting ? 'Sending Reset Link...' : 'Send Password Reset Email'}</span>
+                </button>
+              </form>
+            )
+          ) : (
+            <form onSubmit={handleForgotMobileReset} className="space-y-3.5">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
+                  Registered Mobile Number *
+                </label>
+                <div className="flex gap-2">
+                  <div className="bg-white border border-border rounded-md px-3 py-3 text-xs font-bold text-charcoal shrink-0">
+                    🇮🇳 +91
+                  </div>
+                  <input
+                    type="tel"
+                    maxLength={10}
+                    required
+                    readOnly={resetOtpSent}
+                    className={`gc-input ${resetOtpSent ? 'bg-parchment/70 cursor-not-allowed' : ''}`}
+                    placeholder="9876543210"
+                    value={resetPhone}
+                    onChange={(e) => setResetPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  />
+                </div>
+              </div>
+
+              {resetOtpSent && (
+                <>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-mid">
+                        {otpLength}-Digit SMS OTP *
+                      </label>
+                      <button
+                        type="button"
+                        disabled={resetOtpSeconds > 0 || submitting}
+                        onClick={handleSendResetPhoneOtp}
+                        className="text-[11px] font-bold text-gold hover:underline disabled:opacity-50"
+                      >
+                        {resetOtpSeconds > 0 ? `Resend in ${resetOtpSeconds}s` : 'Resend OTP'}
+                      </button>
+                    </div>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={8}
+                      required
+                      className="gc-input font-mono-num tracking-[0.35em] text-center"
+                      placeholder="Enter OTP"
+                      value={resetOtp}
+                      onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
+                      New Password *
+                    </label>
+                    <PasswordInput
+                      required
+                      minLength={6}
+                      autoComplete="new-password"
+                      placeholder="Minimum 6 characters"
+                      value={resetNewPassword}
+                      onChange={(e) => setResetNewPassword(e.target.value)}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
+                      Confirm New Password *
+                    </label>
+                    <PasswordInput
+                      required
+                      minLength={6}
+                      autoComplete="new-password"
+                      placeholder="Re-enter new password"
+                      value={resetConfirmPassword}
+                      onChange={(e) => setResetConfirmPassword(e.target.value)}
+                    />
+                  </div>
+                </>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting || !phoneOtpEnabled}
+                className="gc-btn-gold w-full py-3.5 text-sm inline-flex items-center justify-center gap-2"
+              >
+                {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>
+                  {submitting
+                    ? resetOtpSent
+                      ? 'Verifying OTP...'
+                      : 'Sending OTP...'
+                    : resetOtpSent
+                    ? 'Verify OTP & Reset Password'
+                    : 'Send Verification OTP'}
+                </span>
+              </button>
+            </form>
+          )}
         </div>
       </div>
     );
@@ -383,47 +677,46 @@ export const AuthPage: React.FC = () => {
     <div className="min-h-screen bg-parchment flex flex-col justify-center p-4 sm:p-6">
       <div className="max-w-md w-full mx-auto">
         <div className="gc-card p-6 sm:p-8 animate-fade-up">
-          <Link
-            to="/"
-            className="w-9 h-9 rounded-md bg-gold-light text-walnut inline-flex items-center justify-center mb-5"
-            aria-label="Back to role selection"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </Link>
-
-          <h1 className="font-display text-3xl text-walnut mb-1">Welcome back</h1>
-          <p className="text-xs text-mid mb-5">
-            {role === 'worker' ? 'Worker / Partner Portal' : 'Customer Portal'} · Choose sign-in
-            method
-          </p>
-
-          {/* Customer / Worker role toggle */}
-          <div className="grid grid-cols-2 gap-1.5 bg-parchment p-1 rounded-md mb-4">
-            <button
-              type="button"
-              onClick={() => setRole('customer')}
-              className={`py-2 rounded-sm text-xs font-bold transition-all ${
-                role === 'customer' ? 'bg-gold text-white shadow-sm' : 'text-mid'
+          <div className="flex items-center justify-between mb-5">
+            <Link
+              to={`/?step=role&intent=${emailMode}`}
+              className="w-9 h-9 rounded-md bg-gold-light text-walnut inline-flex items-center justify-center"
+              aria-label="Back to role selection"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </Link>
+            <span
+              className={`text-[11px] font-bold px-3 py-1 rounded-full ${
+                role === 'worker'
+                  ? 'bg-sage-light text-sage-d border border-sage'
+                  : 'bg-gold-light text-walnut border border-gold-medium'
               }`}
             >
-              🏠 Customer
-            </button>
-            <button
-              type="button"
-              onClick={() => setRole('worker')}
-              className={`py-2 rounded-sm text-xs font-bold transition-all ${
-                role === 'worker' ? 'bg-sage text-white shadow-sm' : 'text-mid'
-              }`}
-            >
-              🔧 Worker Partner
-            </button>
+              {role === 'worker' ? '🔧 Worker Partner Portal' : '🏠 Customer Portal'}
+            </span>
           </div>
+
+          <h1 className="font-display text-3xl text-walnut mb-1">
+            {emailMode === 'register'
+              ? role === 'worker'
+                ? 'Join as Worker'
+                : 'Create account'
+              : 'Welcome back'}
+          </h1>
+          <p className="text-xs text-mid mb-6">
+            {role === 'worker'
+              ? 'Manage service requests, quotes & earnings'
+              : 'Book trusted household services near you'}
+          </p>
 
           {/* Phone OTP vs Email Auth tabs */}
           <div className="flex border-b border-border mb-5 text-xs font-bold">
             <button
               type="button"
-              onClick={() => setAuthTab('phone')}
+              onClick={() => {
+                setAuthTab('phone');
+                setFormError(null);
+              }}
               className={`flex-1 pb-2.5 border-b-2 transition-colors ${
                 authTab === 'phone' ? 'border-gold text-walnut' : 'border-transparent text-muted'
               }`}
@@ -432,7 +725,10 @@ export const AuthPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setAuthTab('email')}
+              onClick={() => {
+                setAuthTab('email');
+                setFormError(null);
+              }}
               className={`flex-1 pb-2.5 border-b-2 transition-colors ${
                 authTab === 'email' ? 'border-gold text-walnut' : 'border-transparent text-muted'
               }`}
@@ -443,50 +739,142 @@ export const AuthPage: React.FC = () => {
 
           {authTab === 'phone' ? (
             !phoneOtpEnabled ? (
-              <div className="p-4 rounded-lg border border-border bg-parchment/70 text-xs text-mid space-y-2">
-                <div className="font-bold text-walnut">Phone OTP is currently unavailable</div>
+              <div className="p-4 rounded-lg border border-terra/30 bg-terra-light text-xs text-terra space-y-2">
+                <div className="font-bold">Supabase Phone OTP is currently unavailable</div>
                 <p>
-                  SMS verification is not configured on this environment. Please sign in using{' '}
-                  <button
-                    type="button"
-                    onClick={() => setAuthTab('email')}
-                    className="text-gold font-bold underline"
-                  >
-                    Email &amp; Password
-                  </button>{' '}
-                  or Google below.
+                  Supabase Auth / Twilio Verify credentials are not configured on this environment.
+                  Phone verification cannot be skipped for new accounts.
                 </p>
               </div>
             ) : (
-            <form onSubmit={handleSendOtp} className="space-y-4">
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1.5">
-                  Phone Number
-                </label>
-                <div className="flex gap-2.5">
-                  <div className="bg-white border border-border rounded-md px-3.5 py-3 text-sm font-semibold text-charcoal shrink-0">
-                    🇮🇳 +91
+              <form onSubmit={handleSendPhoneTabOtp} className="space-y-4">
+                {emailMode === 'register' && (
+                  <>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
+                        Full Name *
+                      </label>
+                      <input
+                        required
+                        className="gc-input"
+                        placeholder={role === 'worker' ? 'Rajesh Kumar' : 'Ravi Shankar'}
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                      />
+                    </div>
+                    {role === 'worker' && (
+                      <>
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
+                            Primary Profession *
+                          </label>
+                          <select
+                            className="gc-input"
+                            value={serviceSlug}
+                            onChange={(e) => setServiceSlug(e.target.value)}
+                          >
+                            {PROFESSION_OPTIONS.map((opt) => (
+                              <option key={opt.slug} value={opt.slug}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        {serviceSlug === 'other' && (
+                          <input
+                            required
+                            className="gc-input"
+                            placeholder="Specify custom profession *"
+                            value={customProfession}
+                            onChange={(e) => setCustomProfession(e.target.value)}
+                          />
+                        )}
+                        <input
+                          className="gc-input"
+                          placeholder="City / Area (e.g. Anna Nagar, Chennai)"
+                          value={cityArea}
+                          onChange={(e) => setCityArea(e.target.value)}
+                        />
+                      </>
+                    )}
+                  </>
+                )}
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1.5">
+                    Mobile Number * (10 digits)
+                  </label>
+                  <div className="flex gap-2.5">
+                    <div className="bg-white border border-border rounded-md px-3.5 py-3 text-sm font-semibold text-charcoal shrink-0">
+                      🇮🇳 +91
+                    </div>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      required
+                      className="gc-input"
+                      placeholder="9876543210"
+                      value={phone}
+                      onChange={(e) => {
+                        setFormError(null);
+                        setPhone(e.target.value.replace(/\D/g, '').slice(0, 10));
+                      }}
+                    />
                   </div>
-                  <input
-                    type="tel"
-                    maxLength={10}
-                    required
-                    className="gc-input"
-                    placeholder="98765 43210"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-                  />
                 </div>
-              </div>
-              <button
-                type="submit"
-                disabled={submitting || googleLoading}
-                className="gc-btn-gold w-full py-3.5 text-sm inline-flex items-center justify-center gap-2"
-              >
-                {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>{submitting ? 'Sending OTP...' : 'Send OTP'}</span>
-              </button>
-            </form>
+
+                {formError && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-[12px] bg-terra-light border border-terra/30 text-terra text-xs font-semibold flex items-start gap-2"
+                  >
+                    <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{formError}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submitting || googleLoading}
+                  className="gc-btn-gold w-full py-3.5 text-sm inline-flex items-center justify-center gap-2"
+                >
+                  {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>{submitting ? 'Sending OTP via Twilio...' : 'Send Verification OTP'}</span>
+                </button>
+
+                <div className="text-center text-xs text-mid">
+                  {emailMode === 'login' ? (
+                    <>
+                      New {role === 'worker' ? 'partner' : 'user'}?{' '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmailMode('register');
+                          setFormError(null);
+                        }}
+                        className="text-gold font-bold hover:underline"
+                      >
+                        Create an account
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      Already registered?{' '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmailMode('login');
+                          setFormError(null);
+                        }}
+                        className="text-gold font-bold hover:underline"
+                      >
+                        Sign in
+                      </button>
+                    </>
+                  )}
+                </div>
+              </form>
             )
           ) : (
             <form onSubmit={handleEmailSubmit} className="space-y-3.5">
@@ -522,17 +910,26 @@ export const AuthPage: React.FC = () => {
               {emailMode === 'register' && (
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
-                    Mobile Number {role === 'worker' ? '*' : '(required before booking)'}
+                    Mobile Number * (OTP verified before signup completes)
                   </label>
-                  <input
-                    type="tel"
-                    maxLength={10}
-                    required={role === 'worker'}
-                    className="gc-input"
-                    placeholder="9876543210"
-                    value={emailPhone}
-                    onChange={(e) => setEmailPhone(e.target.value.replace(/\D/g, ''))}
-                  />
+                  <div className="flex gap-2">
+                    <div className="bg-white border border-border rounded-md px-3 py-3 text-xs font-bold text-charcoal shrink-0 flex items-center">
+                      🇮🇳 +91
+                    </div>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      required
+                      className="gc-input"
+                      placeholder="9876543210"
+                      value={emailPhone}
+                      onChange={(e) => {
+                        setFormError(null);
+                        setEmailPhone(e.target.value.replace(/\D/g, '').slice(0, 10));
+                      }}
+                    />
+                  </div>
                 </div>
               )}
 
@@ -573,19 +970,42 @@ export const AuthPage: React.FC = () => {
               )}
 
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
-                  Password *
-                </label>
-                <input
-                  type="password"
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-mid">
+                    Password *
+                  </label>
+                  {emailMode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetEmail(email.trim());
+                        setForgotMode(true);
+                      }}
+                      className="text-[11px] font-bold text-gold hover:underline"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <PasswordInput
                   required
                   minLength={6}
-                  className="gc-input"
+                  autoComplete={emailMode === 'login' ? 'current-password' : 'new-password'}
                   placeholder="Minimum 6 characters"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
+
+              {formError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-[12px] bg-terra-light border border-terra/30 text-terra text-xs font-semibold flex items-start gap-2"
+                >
+                  <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{formError}</span>
+                </div>
+              )}
 
               <button
                 type="submit"
@@ -597,20 +1017,23 @@ export const AuthPage: React.FC = () => {
                   {submitting
                     ? emailMode === 'login'
                       ? 'Signing in...'
-                      : 'Creating account...'
+                      : 'Sending Verification OTP...'
                     : emailMode === 'login'
                     ? `Sign In as ${role === 'worker' ? 'Worker' : 'Customer'}`
-                    : `Register as ${role === 'worker' ? 'Worker' : 'Customer'}`}
+                    : `Verify Mobile & Register ${role === 'worker' ? 'Worker' : 'Customer'}`}
                 </span>
               </button>
 
               <div className="text-center text-xs text-mid">
                 {emailMode === 'login' ? (
                   <>
-                    New user?{' '}
+                    New {role === 'worker' ? 'partner' : 'user'}?{' '}
                     <button
                       type="button"
-                      onClick={() => setEmailMode('register')}
+                      onClick={() => {
+                        setEmailMode('register');
+                        setFormError(null);
+                      }}
                       className="text-gold font-bold hover:underline"
                     >
                       Create an account
@@ -621,7 +1044,10 @@ export const AuthPage: React.FC = () => {
                     Already registered?{' '}
                     <button
                       type="button"
-                      onClick={() => setEmailMode('login')}
+                      onClick={() => {
+                        setEmailMode('login');
+                        setFormError(null);
+                      }}
                       className="text-gold font-bold hover:underline"
                     >
                       Sign in

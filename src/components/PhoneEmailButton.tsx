@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Loader2, ShieldAlert } from 'lucide-react';
+import { CheckCircle2, Loader2, ShieldAlert, Smartphone } from 'lucide-react';
 import { apiRequest } from '../services/api';
 import { useToast } from '../hooks/useToast';
 import type { CustomerProfile, WorkerProfile } from '../types';
@@ -20,32 +20,63 @@ export type PhoneEmailStatus = 'not_verified' | 'in_progress' | 'verified' | 'fa
 
 interface PhoneEmailButtonProps {
   clientId?: string;
+  mode?: 'verify' | 'login';
+  variant?: 'card' | 'button';
+  buttonLabel?: string;
+  buttonClassName?: string;
+  fullWidth?: boolean;
   isVerified?: boolean;
   verifiedCountryCode?: string | null;
   verifiedPhone?: string | null;
   onStatusChange?: (status: PhoneEmailStatus) => void;
-  onVerified: (user: CustomerProfile | WorkerProfile) => void;
+  onVerified?: (user: CustomerProfile | WorkerProfile) => void;
+  onAuthUrl?: (userJsonUrl: string) => Promise<void>;
+  onErrorMessage?: (message: string | null) => void;
+}
+
+function normalizeInjectedButton(container: HTMLElement) {
+  const interactive = container.querySelectorAll<HTMLElement>('button, a, div, span');
+  interactive.forEach((el) => {
+    el.style.width = '100%';
+    el.style.height = '100%';
+    el.style.minWidth = '0';
+    el.style.minHeight = '0';
+    el.style.margin = '0';
+    el.style.padding = '0';
+    el.style.border = '0';
+    el.style.display = 'block';
+    el.style.cursor = 'pointer';
+  });
 }
 
 export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
   clientId: propClientId,
+  mode = 'verify',
+  variant = 'card',
+  buttonLabel,
+  buttonClassName,
+  fullWidth = false,
   isVerified = false,
   verifiedCountryCode,
   verifiedPhone,
   onStatusChange,
   onVerified,
+  onAuthUrl,
+  onErrorMessage,
 }) => {
   const { toast } = useToast();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inFlightRef = useRef(false);
 
-  const [resolvedClientId, setResolvedClientId] = useState<string>(
-    () =>
-      propClientId?.trim() ||
-      (import.meta.env.VITE_PHONE_EMAIL_CLIENT_ID as string | undefined)?.trim() ||
-      ''
-  );
+  const [fetchedClientId, setFetchedClientId] = useState<string>('');
+  const resolvedClientId =
+    propClientId?.trim() ||
+    (import.meta.env.VITE_PHONE_EMAIL_CLIENT_ID as string | undefined)?.trim() ||
+    fetchedClientId;
+
   const [status, setStatus] = useState<PhoneEmailStatus>('not_verified');
+  const [sdkReadyForClientId, setSdkReadyForClientId] = useState<string | null>(null);
+  const sdkReady = Boolean(resolvedClientId && sdkReadyForClientId === resolvedClientId);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const effectiveStatus: PhoneEmailStatus =
@@ -61,7 +92,7 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
     apiRequest<{ phone_email?: { enabled: boolean; clientId: string } }>('/auth/providers')
       .then((res) => {
         if (active && res.phone_email?.clientId) {
-          setResolvedClientId(res.phone_email.clientId);
+          setFetchedClientId(res.phone_email.clientId);
         }
       })
       .catch(() => undefined);
@@ -81,6 +112,7 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
         onStatusChange?.('failed');
         const msg = 'Phone verification did not return a valid confirmation URL.';
         setErrorMsg(msg);
+        onErrorMessage?.(msg);
         toast(msg, 'error');
         return;
       }
@@ -89,8 +121,19 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
       setStatus('in_progress');
       onStatusChange?.('in_progress');
       setErrorMsg(null);
+      onErrorMessage?.(null);
 
       try {
+        if (mode === 'login') {
+          if (!onAuthUrl) {
+            throw new Error('Mobile login handler is not configured.');
+          }
+          await onAuthUrl(userJsonUrl);
+          setStatus('verified');
+          onStatusChange?.('verified');
+          return;
+        }
+
         const res = await apiRequest<{
           ok: boolean;
           country_code: string;
@@ -103,7 +146,7 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
 
         setStatus('verified');
         onStatusChange?.('verified');
-        onVerified(res.user);
+        onVerified?.(res.user);
         toast(`Mobile ${res.country_code} ${res.phone} verified!`, 'success');
       } catch (err) {
         const msg =
@@ -111,12 +154,13 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
         setStatus('failed');
         onStatusChange?.('failed');
         setErrorMsg(msg);
+        onErrorMessage?.(msg);
         toast(msg, 'error');
       } finally {
         inFlightRef.current = false;
       }
     };
-  }, [onStatusChange, onVerified, toast]);
+  }, [mode, onAuthUrl, onErrorMessage, onStatusChange, onVerified, toast]);
 
   useEffect(() => {
     if (!resolvedClientId || !containerRef.current) return;
@@ -127,8 +171,15 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
     };
     window.phoneEmailListener = listener;
 
-    // Clear container and any previous script instance so React remounts never duplicate listeners or buttons
     containerEl.innerHTML = '';
+    const observer = new MutationObserver(() => {
+      if (containerEl.querySelector('button, a')) {
+        normalizeInjectedButton(containerEl);
+        setSdkReadyForClientId(resolvedClientId);
+      }
+    });
+    observer.observe(containerEl, { childList: true, subtree: true });
+
     const existingScript = document.querySelector('script[data-phone-email-sdk="true"]');
     if (existingScript) {
       existingScript.remove();
@@ -139,13 +190,17 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
     script.async = true;
     script.dataset.phoneEmailSdk = 'true';
     script.onerror = () => {
+      const msg =
+        'Unable to load Phone.Email verification service. Check your network connection.';
       setStatus('failed');
       onStatusChange?.('failed');
-      setErrorMsg('Unable to load Phone.Email verification button. Check your network connection.');
+      setErrorMsg(msg);
+      onErrorMessage?.(msg);
     };
     document.head.appendChild(script);
 
     return () => {
+      observer.disconnect();
       if (window.phoneEmailListener === listener) {
         delete window.phoneEmailListener;
       }
@@ -154,18 +209,71 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
         script.parentNode.removeChild(script);
       }
     };
-  }, [resolvedClientId, onStatusChange]);
+  }, [resolvedClientId, onErrorMessage, onStatusChange]);
 
   if (!resolvedClientId) {
     return null;
   }
 
+  const labelText =
+    buttonLabel ||
+    (mode === 'login'
+      ? 'Continue with Mobile OTP'
+      : effectiveStatus === 'verified'
+      ? 'Change Number'
+      : 'Verify Mobile');
+
+  const styledTrigger = (
+    <div className={`relative inline-flex ${fullWidth ? 'w-full' : ''}`}>
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-hidden="true"
+        disabled={effectiveStatus === 'in_progress'}
+        className={
+          buttonClassName ||
+          `gc-btn-gold px-4 py-3 text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
+            fullWidth ? 'w-full' : 'shrink-0'
+          } ${!sdkReady && effectiveStatus !== 'in_progress' ? 'opacity-80' : ''}`
+        }
+      >
+        {effectiveStatus === 'in_progress' ? (
+          <>
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            <span>{mode === 'login' ? 'Signing in...' : 'Verifying...'}</span>
+          </>
+        ) : effectiveStatus === 'verified' && mode === 'verify' ? (
+          <>
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>{labelText}</span>
+          </>
+        ) : (
+          <>
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>{labelText}</span>
+          </>
+        )}
+      </button>
+
+      {/* Transparent native Phone.Email trigger aligned directly over GoCoolie's styled button */}
+      <div
+        ref={containerRef}
+        className={`pe_signin_button absolute inset-0 z-10 opacity-0 overflow-hidden ${
+          effectiveStatus === 'in_progress' || !sdkReady ? 'pointer-events-none' : 'cursor-pointer'
+        }`}
+        data-client-id={resolvedClientId}
+      />
+    </div>
+  );
+
+  if (variant === 'button') {
+    return styledTrigger;
+  }
+
   return (
     <div className="p-3.5 rounded-[14px] border border-border bg-parchment/60 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs font-bold text-walnut">
-          Verify Mobile with Phone.Email
-        </div>
+        <div className="text-xs font-bold text-walnut">Mobile OTP Verification</div>
         {effectiveStatus === 'verified' ? (
           <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sage-light text-sage-d border border-sage">
             <CheckCircle2 className="w-3 h-3" /> Verified
@@ -194,20 +302,16 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
       {effectiveStatus === 'in_progress' && (
         <div className="flex items-center gap-2 text-xs text-walnut font-medium">
           <Loader2 className="w-4 h-4 animate-spin text-gold" />
-          <span>Confirming verified phone number with server...</span>
+          <span>Confirming verified phone number with Go Coolie...</span>
         </div>
       )}
 
       <div className="flex flex-wrap items-center gap-3">
-        <div
-          ref={containerRef}
-          className="pe_signin_button"
-          data-client-id={resolvedClientId}
-        />
+        {styledTrigger}
         <span className="text-[11px] text-mid">
           {effectiveStatus === 'verified'
             ? 'Want to change your verified number? Verify the new number here.'
-            : 'Complete instant mobile verification without leaving your profile.'}
+            : 'Click Verify Mobile to confirm your number via OTP.'}
         </span>
       </div>
 

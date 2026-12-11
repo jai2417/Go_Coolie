@@ -6,13 +6,6 @@ import path from 'path';
 
 import { buildEnv, validateEnvConfig } from '../config/env.js';
 import {
-  generateOtpCode,
-  hashOtpCode,
-  issueOtpChallenge,
-  verifyOtpChallenge,
-  verifyOtpHash,
-} from '../services/otp.js';
-import {
   processRazorpayWebhook,
   verifyRazorpayWebhookSignature,
 } from '../routes/payment.routes.js';
@@ -25,17 +18,23 @@ import {
   verifyDocumentAccess,
 } from '../routes/documents.routes.js';
 import {
-  completeMobileVerification,
-  getWidgetClientConfig,
-  loginOrRegisterWithMsg91Widget,
-  verifyWidgetAccessTokenWithMsg91,
-} from '../services/msg91Widget.js';
+  extractVerifiedIndianPhoneFromSupabaseUser,
+  registerVerifiedAccountWithSupabasePhone,
+  resetPasswordWithSupabasePhone,
+  syncSupabaseUserProfile,
+  verifySupabasePhoneForAccount,
+} from '../services/supabasePhone.js';
 import {
   fetchPhoneEmailProfile,
+  loginOrRegisterWithPhoneEmail,
   validatePhoneEmailUrl,
   verifyPhoneEmailAndPersist,
 } from '../services/phoneEmail.js';
-import { signAppToken } from '../middleware/auth.js';
+import {
+  assertValidArrivalCode,
+  sanitizeBookingForViewer,
+} from '../routes/booking.routes.js';
+import { signAppToken, verifySupabaseAccessToken } from '../middleware/auth.js';
 import { query, pool } from '../config/db.js';
 import { env } from '../config/env.js';
 
@@ -53,21 +52,6 @@ test('validateEnvConfig rejects unsafe production defaults and allows valid prod
         CLIENT_ORIGIN: 'https://app.gocoolie.in',
       }),
     /JWT_SECRET/
-  );
-
-  assert.throws(
-    () =>
-      validateEnvConfig({
-        NODE_ENV: 'production',
-        JWT_SECRET: 'a'.repeat(40),
-        ALLOW_DEV_OTP: 'true',
-        DB_HOST: 'db.internal',
-        DB_USER: 'gocoolie',
-        DB_PASSWORD: 'strong_db_password',
-        DB_NAME: 'gocoolie',
-        CLIENT_ORIGIN: 'https://app.gocoolie.in',
-      }),
-    /ALLOW_DEV_OTP/
   );
 
   assert.throws(
@@ -97,146 +81,202 @@ test('validateEnvConfig rejects unsafe production defaults and allows valid prod
   );
 
   const prodBuilt = buildEnv({ NODE_ENV: 'production' });
-  assert.equal(prodBuilt.allowDevOtp, false);
   assert.equal(prodBuilt.adminSeed.password, '');
   assert.equal(prodBuilt.jwtSecret, '');
 });
 
-// 2. OTP Security, Hashing, Rate Limits & Single-Use Tests
-test('OTP generation, HMAC hashing, and production disabled behavior', async () => {
-  const code = generateOtpCode();
-  assert.match(code, /^\d{6}$/);
-
-  const hash = hashOtpCode('customer', '9876543210', code, 'test-secret');
-  assert.equal(hash.length, 64);
-  assert.notEqual(hash, code);
-  assert.equal(verifyOtpHash('customer', '9876543210', code, hash, 'test-secret'), true);
-  assert.equal(verifyOtpHash('customer', '9876543210', '000000', hash, 'test-secret'), false);
-
-  await assert.rejects(
-    () =>
-      issueOtpChallenge({
-        role: 'customer',
-        phone: '9876543210',
-        ipAddress: '203.0.113.10',
-        cfg: { isProduction: true, allowDevOtp: true, jwtSecret: 's', sms: {} },
-        queryFn: async () => [],
-      }),
-    (err) => err.status === 503 && err.code === 'SMS_PROVIDER_UNCONFIGURED'
+// 2. Supabase Auth + Twilio Verify Phone Extraction, Sync & Profile Verification Tests
+test('Supabase phone extraction, sync, profile verification, and password reset enforce strict validation', async () => {
+  assert.equal(
+    extractVerifiedIndianPhoneFromSupabaseUser({
+      id: 'sb-1',
+      phone: '+919876543210',
+      phone_confirmed_at: '2026-12-11T00:00:00Z',
+    }),
+    '9876543210'
   );
-});
+  assert.equal(
+    extractVerifiedIndianPhoneFromSupabaseUser({
+      id: 'sb-2',
+      phone: '+919876543210',
+      phone_confirmed_at: null,
+    }),
+    null
+  );
+  assert.equal(
+    extractVerifiedIndianPhoneFromSupabaseUser({
+      id: 'sb-3',
+      phone: '+14155551234',
+      phone_confirmed_at: '2026-12-11T00:00:00Z',
+    }),
+    null
+  );
 
-test('OTP issue enforces cooldown, per-phone, and per-IP rate limits', async () => {
-  const cfg = { isProduction: false, allowDevOtp: true, jwtSecret: 'test-secret', sms: {} };
-
-  // Cooldown check (last OTP sent 5 seconds ago)
-  await assert.rejects(
-    () =>
-      issueOtpChallenge({
-        role: 'customer',
-        phone: '9876543210',
-        ipAddress: '127.0.0.1',
-        cfg,
-        queryFn: async (sql) => {
-          if (sql.includes('ip_address = ?')) return [{ cnt: 1 }];
-          if (sql.includes('TIMESTAMPDIFF')) return [{ age_sec: 5 }];
-          return [];
+  // Sync verified Supabase phone user creates MySQL row with mobile_verified = 1
+  let createdCustomer = null;
+  const syncedCustomer = await syncSupabaseUserProfile({
+    accessToken: 'sb_phone_tok_1',
+    role: 'customer',
+    verifyTokenFn: async () => ({
+      id: 'sb-uid-cust-1',
+      email: null,
+      phone: '+919876543210',
+      phone_confirmed_at: '2026-12-11T01:00:00Z',
+      user_metadata: {},
+    }),
+    withTransactionFn: async (fn) =>
+      fn({
+        async execute(sql, params) {
+          if (sql.includes('SELECT * FROM customers WHERE id = ?')) {
+            return [[createdCustomer]];
+          }
+          if (sql.includes('SELECT * FROM customers WHERE')) return [[]];
+          if (sql.includes('INSERT INTO customers')) {
+            createdCustomer = {
+              id: 77,
+              supabase_uid: params[0],
+              email: params[1],
+              full_name: params[2],
+              phone: params[4],
+              phone_country_code: '+91',
+              mobile_verified: params[5],
+              is_active: 1,
+            };
+            return [{ insertId: 77 }];
+          }
+          return [{ affectedRows: 1 }];
         },
       }),
-    (err) => err.status === 429 && err.code === 'OTP_COOLDOWN'
-  );
-
-  // Per-IP limit (15 sends in 15 min)
-  await assert.rejects(
-    () =>
-      issueOtpChallenge({
-        role: 'customer',
-        phone: '9876543210',
-        ipAddress: '127.0.0.1',
-        cfg,
-        queryFn: async (sql) => {
-          if (sql.includes('ip_address = ?')) return [{ cnt: 15 }];
-          return [];
-        },
-      }),
-    (err) => err.status === 429 && err.code === 'OTP_IP_RATE_LIMIT'
-  );
-});
-
-test('OTP verification enforces attempt limits, expiry, and single-use', async () => {
-  const secret = 'test-secret';
-  const code = '482913';
-  const codeHash = hashOtpCode('worker', '9876500000', code, secret);
-
-  let challenge = {
-    id: 1,
-    code_hash: codeHash,
-    attempts: 0,
-    max_attempts: 2,
-    is_expired: 0,
-    consumed_at: null,
-  };
-
-  const mockTx = async (fn) => {
-    const conn = {
-      async execute(sql, params) {
-        if (sql.includes('FROM otp_challenges')) {
-          return [challenge.consumed_at ? [] : [challenge]];
-        }
-        if (sql.includes('SET attempts = ?, consumed_at = IF')) {
-          challenge.attempts = params[0];
-          if (params[1]) challenge.consumed_at = new Date();
-          return [{ affectedRows: 1 }];
-        }
-        if (sql.includes('SET attempts = attempts + 1, consumed_at = NOW()')) {
-          if (challenge.consumed_at) return [{ affectedRows: 0 }];
-          challenge.attempts += 1;
-          challenge.consumed_at = new Date();
-          return [{ affectedRows: 1 }];
-        }
-        return [{ affectedRows: 1 }];
-      },
-    };
-    return await fn(conn);
-  };
-
-  // Wrong attempt #1
-  await assert.rejects(
-    () =>
-      verifyOtpChallenge({
-        role: 'worker',
-        phone: '9876500000',
-        otp: '111111',
-        cfg: { jwtSecret: secret },
-        withTransactionFn: mockTx,
-      }),
-    (err) => err.status === 401
-  );
-  assert.equal(challenge.attempts, 1);
-
-  // Correct attempt succeeds and consumes challenge
-  const ok = await verifyOtpChallenge({
-    role: 'worker',
-    phone: '9876500000',
-    otp: code,
-    cfg: { jwtSecret: secret },
-    withTransactionFn: mockTx,
   });
-  assert.equal(ok, true);
-  assert.ok(challenge.consumed_at);
+  assert.equal(syncedCustomer.id, 77);
+  assert.equal(syncedCustomer.phone, '9876543210');
+  assert.equal(syncedCustomer.mobile_verified, 1);
 
-  // Replay of same OTP fails (single-use)
+  // verifySupabasePhoneForAccount rejects unconfirmed phone and phone mismatch
   await assert.rejects(
     () =>
-      verifyOtpChallenge({
+      verifySupabasePhoneForAccount({
         role: 'worker',
-        phone: '9876500000',
-        otp: code,
-        cfg: { jwtSecret: secret },
-        withTransactionFn: mockTx,
+        userId: 5,
+        accessToken: 'tok_unconfirmed',
+        phoneFromRequest: '9876543210',
+        verifyTokenFn: async () => ({
+          id: 'sb-uid-wrk-1',
+          phone: '+919876543210',
+          phone_confirmed_at: null,
+        }),
       }),
-    (err) => err.status === 401
+    (err) => err.status === 403 && err.code === 'PHONE_NOT_CONFIRMED'
   );
+
+  await assert.rejects(
+    () =>
+      verifySupabasePhoneForAccount({
+        role: 'worker',
+        userId: 5,
+        accessToken: 'tok_mismatch',
+        phoneFromRequest: '9999999999',
+        verifyTokenFn: async () => ({
+          id: 'sb-uid-wrk-1',
+          phone: '+919876543210',
+          phone_confirmed_at: '2026-12-11T01:00:00Z',
+        }),
+      }),
+    (err) => err.status === 400 && err.code === 'PHONE_MISMATCH'
+  );
+
+  let updatedWorkerPhone = false;
+  const verifiedWorker = await verifySupabasePhoneForAccount({
+    role: 'worker',
+    userId: 5,
+    accessToken: 'tok_ok',
+    phoneFromRequest: '9876543210',
+    verifyTokenFn: async () => ({
+      id: 'sb-uid-wrk-1',
+      phone: '+919876543210',
+      phone_confirmed_at: '2026-12-11T01:00:00Z',
+    }),
+    withTransactionFn: async (fn) =>
+      fn({
+        async execute(sql) {
+          if (sql.includes('SELECT * FROM workers WHERE id = ? LIMIT 1 FOR UPDATE')) {
+            return [[{ id: 5, is_active: 1, full_name: 'Worker 5' }]];
+          }
+          if (sql.includes('WHERE phone = ? AND id <> ?') || sql.includes('WHERE supabase_uid = ? AND id <> ?')) {
+            return [[]];
+          }
+          if (sql.includes('UPDATE workers')) {
+            updatedWorkerPhone = true;
+            return [{ affectedRows: 1 }];
+          }
+          if (sql.includes('SELECT * FROM workers WHERE id = ? LIMIT 1')) {
+            return [[{ id: 5, phone: '9876543210', phone_country_code: '+91', mobile_verified: 1 }]];
+          }
+          return [[]];
+        },
+      }),
+  });
+  assert.equal(updatedWorkerPhone, true);
+  assert.equal(verifiedWorker.mobile_verified, 1);
+
+  // resetPasswordWithSupabasePhone rejects mismatch and updates password when confirmed
+  await assert.rejects(
+    () =>
+      resetPasswordWithSupabasePhone({
+        role: 'customer',
+        phone: '9876543210',
+        accessToken: 'tok_bad_phone',
+        newPassword: 'newpassword123',
+        verifyTokenFn: async () => ({
+          id: 'sb-uid-1',
+          phone: '+919111111111',
+          phone_confirmed_at: '2026-12-11T01:00:00Z',
+        }),
+      }),
+    (err) => err.status === 403 && err.code === 'PHONE_MISMATCH'
+  );
+
+  let passwordUpdated = false;
+  const resetRes = await resetPasswordWithSupabasePhone({
+    role: 'customer',
+    phone: '9876543210',
+    accessToken: 'tok_reset_ok',
+    newPassword: 'newpassword123',
+    verifyTokenFn: async () => ({
+      id: 'sb-uid-1',
+      phone: '+919876543210',
+      phone_confirmed_at: '2026-12-11T01:00:00Z',
+    }),
+    withTransactionFn: async (fn) =>
+      fn({
+        async execute(sql) {
+          if (sql.includes('SELECT id, is_active FROM customers WHERE phone = ?')) {
+            return [[{ id: 7, is_active: 1 }]];
+          }
+          if (sql.includes('UPDATE customers')) {
+            passwordUpdated = true;
+            return [{ affectedRows: 1 }];
+          }
+          return [[]];
+        },
+      }),
+  });
+  assert.equal(resetRes.ok, true);
+  assert.equal(passwordUpdated, true);
+
+  // verifySupabaseAccessToken queries /auth/v1/user when requireFreshUser=true
+  const freshUser = await verifySupabaseAccessToken('jwt_abc', {
+    requireFreshUser: true,
+    cfg: { supabase: { url: 'https://example.supabase.co', anonKey: 'anon_123', jwtSecret: '' } },
+    fetchFn: async (url) => {
+      assert.equal(url, 'https://example.supabase.co/auth/v1/user');
+      return {
+        ok: true,
+        json: async () => ({ id: 'sb-live-1', phone: '+919876543210', phone_confirmed_at: '2026-12-11T01:00:00Z' }),
+      };
+    },
+  });
+  assert.equal(freshUser.id, 'sb-live-1');
 });
 
 // 3. Payment Webhook Signature Verification & Idempotency Tests
@@ -498,14 +538,32 @@ test('Live API enforces wallet, payment, worker privacy, private docs, and autho
     });
     assert.equal(custToAdmin.status, 403);
 
-    // F. Mobile OTP verification gating (unverified customer booking + unverified worker availability + widget config)
-    const widgetCfgRes = await fetch('http://localhost:5000/api/otp/widget-config', {
+    // F. Mobile verification gating (legacy MSG91 /api/otp routes removed + unverified booking/availability blocked)
+    const legacyWidgetRes = await fetch('http://localhost:5000/api/otp/widget-config', {
       headers: { Authorization: `Bearer ${custToken}` },
     });
-    assert.equal(widgetCfgRes.status, 200);
-    const widgetCfgBody = await widgetCfgRes.json();
-    assert.equal('authKey' in widgetCfgBody, false);
-    assert.equal('authkey' in widgetCfgBody, false);
+    assert.equal(legacyWidgetRes.status, 404);
+
+    const legacySendOtpRes = await fetch('http://localhost:5000/api/auth/send-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'customer', phone: '9876543210' }),
+    });
+    assert.equal(legacySendOtpRes.status, 404);
+
+    const unauthSbPhone = await fetch('http://localhost:5000/api/auth/verify-supabase-phone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ access_token: 'bad_token', phone: '9876543210' }),
+    });
+    assert.equal(unauthSbPhone.status, 401);
+
+    const badTokenSbPhone = await fetch('http://localhost:5000/api/auth/verify-supabase-phone', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${custToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ access_token: 'bad_token', phone: '9876543210' }),
+    });
+    assert.equal(badTokenSbPhone.status, 401);
 
     const unverifiedBookingRes = await fetch('http://localhost:5000/api/bookings', {
       method: 'POST',
@@ -564,15 +622,14 @@ test('Live API enforces wallet, payment, worker privacy, private docs, and autho
     const nameOnlyBody = await nameOnlyRes.json();
     assert.equal(Boolean(nameOnlyBody.customer.mobile_verified), true);
 
-    // G. /api/auth/providers reports phone_otp_enabled = true & phone_email clientId without secrets
+    // G. /api/auth/providers reports Supabase Twilio Verify as phone OTP provider without MSG91
     const providersRes = await fetch('http://localhost:5000/api/auth/providers');
     assert.equal(providersRes.status, 200);
     const providersBody = await providersRes.json();
     assert.equal(providersBody.phone_otp_enabled, true);
-    assert.equal(providersBody.msg91_widget?.enabled, true);
+    assert.equal(providersBody.phone_otp_provider, 'supabase_twilio_verify');
+    assert.equal('msg91_widget' in providersBody, false);
     assert.equal(providersBody.phone_email?.clientId, '15639111424396018783');
-    assert.equal('authKey' in (providersBody.msg91_widget || {}), false);
-    assert.equal('authkey' in (providersBody.msg91_widget || {}), false);
 
     // H. /api/auth/verify-phone requires authentication & rejects untrusted SSRF URLs
     const unauthPe = await fetch('http://localhost:5000/api/auth/verify-phone', {
@@ -588,6 +645,22 @@ test('Live API enforces wallet, payment, worker privacy, private docs, and autho
       body: JSON.stringify({ user_json_url: 'http://127.0.0.1:3306/evil.json' }),
     });
     assert.equal(ssrfPe.status, 400);
+
+    // I. /api/auth/register-verified rejects spoofed client flags & unverified tokens
+    const spoofReg = await fetch('http://localhost:5000/api/auth/register-verified', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        access_token: 'spoofed_unverified_token',
+        role: 'customer',
+        full_name: 'Bypass Attempt',
+        email: `bypass_${uniq}@gmail.com`,
+        password: 'password123',
+        mobile_verified: true,
+        phone_verified: true,
+      }),
+    });
+    assert.equal(spoofReg.status, 401);
   } finally {
     if (bookingId) await query('DELETE FROM bookings WHERE id = ?', [bookingId]).catch(() => undefined);
     if (docId) await query('DELETE FROM worker_documents WHERE id = ?', [docId]).catch(() => undefined);
@@ -599,163 +672,7 @@ test('Live API enforces wallet, payment, worker privacy, private docs, and autho
   }
 });
 
-// 6. MSG91 Widget Config, Server Token Verification & Replay Protection Tests
-test('MSG91 widget config hides authKey and server verifyAccessToken validates & blocks replay', async () => {
-  const cfg = {
-    msg91Widget: {
-      widgetId: '366c6a653349333733333132',
-      widgetToken: 'widget_client_token_123',
-      authKey: 'super_secret_auth_key_never_expose',
-    },
-  };
-
-  const clientCfg = getWidgetClientConfig(cfg);
-  assert.equal(clientCfg.enabled, true);
-  assert.equal(clientCfg.widgetId, '366c6a653349333733333132');
-  assert.equal(clientCfg.tokenAuth, 'widget_client_token_123');
-  assert.equal('authKey' in clientCfg, false);
-
-  const okVerify = await verifyWidgetAccessTokenWithMsg91(
-    'jwt_widget_token_abc',
-    cfg,
-    async (url, opts) => {
-      assert.equal(url, 'https://control.msg91.com/api/v5/widget/verifyAccessToken');
-      const parsed = JSON.parse(opts.body);
-      assert.equal(parsed.authkey, 'super_secret_auth_key_never_expose');
-      assert.equal(parsed['access-token'], 'jwt_widget_token_abc');
-      return { ok: true, json: async () => ({ type: 'success', message: '919876543210' }) };
-    }
-  );
-  assert.equal(okVerify.verified, true);
-  assert.equal(okVerify.verifiedPhone, '9876543210');
-
-  await assert.rejects(
-    () =>
-      verifyWidgetAccessTokenWithMsg91('bad_token', cfg, async () => ({
-        ok: false,
-        json: async () => ({ type: 'error', message: 'Invalid token' }),
-      })),
-    (err) => err.status === 401 && err.code === 'MSG91_VERIFICATION_FAILED'
-  );
-
-  // Replay protection + challenge phone binding in completeMobileVerification
-  const seenHashes = new Set();
-  const challengeRow = {
-    id: 10,
-    phone: '9876543210',
-    attempts: 0,
-    max_attempts: 5,
-    is_expired: 0,
-  };
-  let challengeConsumed = false;
-
-  const mockTx = async (fn) => {
-    const conn = {
-      async execute(sql, params) {
-        if (sql.includes('FROM mobile_verification_challenges')) {
-          return [challengeConsumed ? [] : [challengeRow]];
-        }
-        if (sql.includes('FROM verified_msg91_tokens')) {
-          return [seenHashes.has(params[0]) ? [{ id: 1 }] : []];
-        }
-        if (sql.includes('FROM customers WHERE phone')) {
-          return [[]];
-        }
-        if (sql.includes('INSERT INTO verified_msg91_tokens')) {
-          seenHashes.add(params[0]);
-          return [{ insertId: 1 }];
-        }
-        if (sql.includes('UPDATE mobile_verification_challenges') && sql.includes('consumed_at = NOW()')) {
-          challengeConsumed = true;
-          return [{ affectedRows: 1 }];
-        }
-        if (sql.includes('SELECT * FROM customers')) {
-          return [[{ id: 5, phone: '9876543210', mobile_verified: 1 }]];
-        }
-        return [{ affectedRows: 1 }];
-      },
-    };
-    return await fn(conn);
-  };
-
-  // Mismatched phone rejected
-  await assert.rejects(
-    () =>
-      completeMobileVerification({
-        role: 'customer',
-        userId: 5,
-        accessToken: 'tok_1',
-        phoneFromRequest: '9999999999',
-        cfg,
-        withTransactionFn: mockTx,
-        verifyWithMsg91Fn: async () => ({ verified: true, verifiedPhone: '9876543210' }),
-      }),
-    (err) => err.status === 400 && err.code === 'PHONE_MISMATCH'
-  );
-
-  // Valid token updates MySQL and consumes challenge
-  const user = await completeMobileVerification({
-    role: 'customer',
-    userId: 5,
-    accessToken: 'tok_valid_1',
-    phoneFromRequest: '9876543210',
-    cfg,
-    withTransactionFn: mockTx,
-    verifyWithMsg91Fn: async () => ({ verified: true, verifiedPhone: '9876543210' }),
-  });
-  assert.equal(user.mobile_verified, 1);
-
-  // Replay attempt with a new challenge but same token is rejected (409 TOKEN_REPLAY)
-  challengeConsumed = false;
-  await assert.rejects(
-    () =>
-      completeMobileVerification({
-        role: 'customer',
-        userId: 5,
-        accessToken: 'tok_valid_1',
-        phoneFromRequest: '9876543210',
-        cfg,
-        withTransactionFn: mockTx,
-        verifyWithMsg91Fn: async () => ({ verified: true, verifiedPhone: '9876543210' }),
-      }),
-    (err) => err.status === 409 && err.code === 'TOKEN_REPLAY'
-  );
-
-  // Login via MSG91 widget creates/logs in user and rejects replay
-  const loginUser = await loginOrRegisterWithMsg91Widget({
-    role: 'customer',
-    phone: '9876543210',
-    accessToken: 'tok_login_1',
-    cfg,
-    withTransactionFn: async (fn) =>
-      fn({
-        async execute(sql, params) {
-          if (sql.includes('FROM verified_msg91_tokens')) {
-            return [seenHashes.has(params[0]) ? [{ id: 1 }] : []];
-          }
-          if (sql.includes('SELECT * FROM customers WHERE phone')) {
-            return [[]];
-          }
-          if (sql.includes('INSERT INTO customers')) {
-            return [{ insertId: 99 }];
-          }
-          if (sql.includes('SELECT * FROM customers WHERE id')) {
-            return [[{ id: 99, phone: '9876543210', mobile_verified: 1, is_active: 1 }]];
-          }
-          if (sql.includes('INSERT INTO verified_msg91_tokens')) {
-            seenHashes.add(params[0]);
-            return [{ insertId: 2 }];
-          }
-          return [{ affectedRows: 1 }];
-        },
-      }),
-    verifyWithMsg91Fn: async () => ({ verified: true, verifiedPhone: '9876543210' }),
-  });
-  assert.equal(loginUser.id, 99);
-  assert.equal(loginUser.mobile_verified, 1);
-});
-
-// 7. Phone.Email SSRF Validation, Parsing, Replay Protection & Persistence Tests
+// 6. Phone.Email SSRF Validation, Parsing, Replay Protection & Persistence Tests
 test('Phone.Email validates host/SSRF, parses JSON, prevents replay, and updates MySQL row', async () => {
   assert.throws(() => validatePhoneEmailUrl('http://user.phone.email/abc.json'), /HTTPS/);
   assert.throws(() => validatePhoneEmailUrl('https://169.254.169.254/latest/meta-data'), /Untrusted/);
@@ -862,6 +779,186 @@ test('Phone.Email validates host/SSRF, parses JSON, prevents replay, and updates
       }),
     (err) => err.status === 409 && err.code === 'VERIFICATION_REPLAY'
   );
+});
+
+// 11. Phone.Email Passwordless Login & Arrival PIN Privacy/Validation Tests
+test('loginOrRegisterWithPhoneEmail registers new user and logs in existing user without replay', async () => {
+  const seenUrls = new Set();
+  const usersByPhone = new Map();
+  let nextId = 40;
+
+  const makeMockFetch = (phone, firstName) => async () => ({
+    status: 200,
+    ok: true,
+    headers: new Map(),
+    text: async () =>
+      JSON.stringify({
+        user_country_code: '91',
+        user_phone_number: phone,
+        user_first_name: firstName,
+        user_last_name: '',
+      }),
+  });
+
+  const txRunner = async (fn) =>
+    fn({
+      async execute(sql, params) {
+        if (sql.includes('FROM verified_phone_email_urls')) {
+          return [seenUrls.has(params[0]) ? [{ id: 1 }] : []];
+        }
+        if (sql.includes('FROM customers WHERE phone = ?')) {
+          const existing = usersByPhone.get(params[0]);
+          return [existing ? [existing] : []];
+        }
+        if (sql.includes('INSERT INTO customers')) {
+          const id = ++nextId;
+          const created = {
+            id,
+            full_name: params[0],
+            phone: params[1],
+            phone_country_code: params[2],
+            mobile_verified: 1,
+            is_active: 1,
+          };
+          usersByPhone.set(params[1], created);
+          return [{ insertId: id }];
+        }
+        if (sql.includes('UPDATE customers')) {
+          return [{ affectedRows: 1 }];
+        }
+        if (sql.includes('INSERT INTO verified_phone_email_urls')) {
+          seenUrls.add(params[0]);
+          return [{ insertId: 1 }];
+        }
+        if (sql.includes('FROM customers WHERE id = ?')) {
+          for (const row of usersByPhone.values()) {
+            if (row.id === params[0]) return [[row]];
+          }
+          return [[]];
+        }
+        return [[]];
+      },
+    });
+
+  const regRes = await loginOrRegisterWithPhoneEmail({
+    role: 'customer',
+    userJsonUrl: 'https://user.phone.email/login_1.json',
+    fetchFn: makeMockFetch('9876543211', 'Anita'),
+    withTransactionFn: txRunner,
+  });
+  assert.equal(regRes.isNewUser, true);
+  assert.equal(regRes.user.phone, '9876543211');
+  assert.equal(regRes.user.mobile_verified, 1);
+
+  const loginRes = await loginOrRegisterWithPhoneEmail({
+    role: 'customer',
+    userJsonUrl: 'https://user.phone.email/login_2.json',
+    fetchFn: makeMockFetch('9876543211', 'Anita'),
+    withTransactionFn: txRunner,
+  });
+  assert.equal(loginRes.isNewUser, false);
+  assert.equal(loginRes.user.id, regRes.user.id);
+
+  await assert.rejects(
+    () =>
+      loginOrRegisterWithPhoneEmail({
+        role: 'customer',
+        userJsonUrl: 'https://user.phone.email/login_2.json',
+        fetchFn: makeMockFetch('9876543211', 'Anita'),
+        withTransactionFn: txRunner,
+      }),
+    (err) => err.status === 409 && err.code === 'VERIFICATION_REPLAY'
+  );
+});
+
+test('Booking arrival PIN is hidden from workers and strictly validated when starting work', () => {
+  const sample = { id: 101, status: 'ACCEPTED', arrival_code: '4829' };
+  assert.equal(sanitizeBookingForViewer(sample, 'worker').arrival_code, null);
+  assert.equal(sanitizeBookingForViewer(sample, 'customer').arrival_code, '4829');
+  assert.equal(sanitizeBookingForViewer(sample, 'admin').arrival_code, '4829');
+
+  assert.throws(
+    () => assertValidArrivalCode('4829', ''),
+    (err) => err.status === 400 && err.code === 'ARRIVAL_CODE_REQUIRED'
+  );
+  assert.throws(
+    () => assertValidArrivalCode('4829', '1234'),
+    (err) => err.status === 400 && err.code === 'ARRIVAL_CODE_MISMATCH'
+  );
+  assert.doesNotThrow(() => assertValidArrivalCode('4829', '4829'));
+});
+
+test('registerVerifiedAccountWithSupabasePhone requires confirmed phone OTP and preserves worker pending/offline defaults', async () => {
+  await assert.rejects(
+    () =>
+      registerVerifiedAccountWithSupabasePhone({
+        accessToken: 'tok_unconfirmed',
+        role: 'customer',
+        fullName: 'Unverified Customer',
+        email: 'unverified_cust@gmail.com',
+        password: 'password123',
+        verifyTokenFn: async () => ({
+          id: 'sb-unconfirmed-1',
+          phone: '+919876543210',
+          phone_confirmed_at: null,
+        }),
+      }),
+    (err) => err.status === 403 && err.code === 'PHONE_NOT_CONFIRMED'
+  );
+
+  let insertedWorker = null;
+  const workerRow = await registerVerifiedAccountWithSupabasePhone({
+    accessToken: 'tok_verified_worker',
+    role: 'worker',
+    fullName: 'Verified Worker',
+    email: 'verified_worker@gmail.com',
+    password: 'password123',
+    cityArea: 'Anna Nagar, Chennai',
+    primaryServiceSlug: 'ac',
+    verifyTokenFn: async (_tok, opts) => {
+      assert.equal(opts.requireFreshUser, true);
+      return {
+        id: 'sb-worker-verified-1',
+        phone: '+919876543219',
+        phone_confirmed_at: '2026-12-11T08:00:00Z',
+      };
+    },
+    withTransactionFn: async (fn) =>
+      fn({
+        async execute(sql, params) {
+          if (sql.includes('SELECT id FROM workers WHERE')) {
+            return [[]];
+          }
+          if (sql.includes('INSERT INTO workers')) {
+            insertedWorker = {
+              id: 88,
+              supabase_uid: params[0],
+              email: params[1],
+              full_name: params[3],
+              phone: params[4],
+              phone_country_code: '+91',
+              mobile_verified: 1,
+              city_area: params[5],
+              primary_service_slug: params[6],
+              verification_status: 'PENDING',
+              is_available: 0,
+            };
+            return [{ insertId: 88 }];
+          }
+          if (sql.includes('SELECT * FROM workers WHERE id = ?')) {
+            return [[insertedWorker]];
+          }
+          return [[]];
+        },
+      }),
+  });
+
+  assert.equal(workerRow.id, 88);
+  assert.equal(workerRow.phone, '9876543219');
+  assert.equal(workerRow.mobile_verified, 1);
+  assert.equal(workerRow.verification_status, 'PENDING');
+  assert.equal(workerRow.is_available, 0);
+  assert.equal('password_hash' in workerRow, false);
 });
 
 test.after(async () => {

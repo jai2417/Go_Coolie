@@ -36,6 +36,7 @@ export interface CustomerProfile {
   approx_lat?: number | null;
   approx_lng?: number | null;
   wallet_balance: number;
+  has_password?: boolean;
   is_active?: number;
   created_at?: string;
 }
@@ -89,6 +90,7 @@ export interface WorkerProfile {
   distance_km?: number | null;
   eta_minutes?: number;
   documents?: WorkerDocument[];
+  has_password?: boolean;
   is_active?: number;
 }
 
@@ -260,5 +262,8 @@ export interface WorkerAvailabilitySlot {
 export interface AuthSession {
   token: string;
   role: UserRole;
-  user: CustomerProfile | WorkerProfile | { id: number; email: string; full_name: string; role: string };
+  user:
+    | CustomerProfile
+    | WorkerProfile
+    | { id: number; email: string; full_name: string; role: string; has_password?: boolean };
 }

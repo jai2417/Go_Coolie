@@ -77,7 +77,7 @@ router.put(
     if (isCurrentlyVerified && phoneChanged) {
       throw httpError(
         409,
-        'Your verified mobile number cannot be overwritten directly. Please verify the new number using Phone.Email.',
+        'Your verified mobile number cannot be overwritten directly. Please verify the new number via OTP.',
         'VERIFIED_PHONE_LOCKED'
       );
     }

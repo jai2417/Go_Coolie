@@ -27,7 +27,6 @@ export const CustomerBookingDetailPage: React.FC = () => {
   const [rating, setRating] = useState(0);
   const [reviewTags, setReviewTags] = useState<string[]>([]);
   const [reviewComment, setReviewComment] = useState('');
-  const [payMethod, setPayMethod] = useState<'CASH' | 'WALLET'>('CASH');
   const [disputeOpen, setDisputeOpen] = useState(false);
   const [disputeSubject, setDisputeSubject] = useState('');
   const [disputeDesc, setDisputeDesc] = useState('');
@@ -115,15 +114,10 @@ export const CustomerBookingDetailPage: React.FC = () => {
     try {
       const res = await apiRequest<{ booking: Booking }>(`/bookings/${booking.id}/pay`, {
         method: 'POST',
-        body: JSON.stringify({ method: payMethod }),
+        body: JSON.stringify({ method: 'CASH' }),
       });
       setBooking(res.booking);
-      toast(
-        payMethod === 'CASH'
-          ? 'Cash payment recorded — waiting for worker confirmation'
-          : 'Payment completed from wallet balance',
-        'success'
-      );
+      toast('Cash payment recorded — waiting for worker confirmation', 'success');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Payment failed', 'error');
     } finally {
@@ -569,27 +563,11 @@ export const CustomerBookingDetailPage: React.FC = () => {
               </div>
             ) : (
               <>
-                <div className="flex gap-2 pt-1">
-                  {(['CASH', 'WALLET'] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setPayMethod(m)}
-                      className={`flex-1 py-2 rounded-md text-xs font-bold border ${
-                        payMethod === m
-                          ? 'bg-gold border-gold text-white'
-                          : 'bg-white border-border text-charcoal'
-                      }`}
-                    >
-                      {m === 'CASH' ? '💵 Direct Cash' : '👛 Wallet'}
-                    </button>
-                  ))}
-                </div>
                 <p className="text-[11px] text-mid">
-                  Online UPI / Card checkout is disabled until a verified payment gateway is connected. Pay cash directly to the worker or use a verified wallet balance.
+                  Pay the worker directly in cash upon completion.
                 </p>
                 <button disabled={busy} onClick={handlePay} className="gc-btn-gold w-full py-2.5 text-xs">
-                  {payMethod === 'CASH' ? 'Mark Cash Paid to Worker' : 'Pay from Wallet'}
+                  💵 Mark Cash Paid to Worker
                 </button>
               </>
             )}

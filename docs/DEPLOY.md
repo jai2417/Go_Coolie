@@ -41,16 +41,15 @@ Configure frontend and backend environment variables from `.env.example` (do **n
 - `CORS_ORIGINS=https://app.yourdomain.com` (comma-separated allowed HTTPS origins; `localhost` is rejected in production)
 - `JWT_SECRET` — Cryptographically random secret (`>= 32` characters; server fails fast in production if missing or using a dev default)
 - `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`
-- `ALLOW_DEV_OTP` — Must be unset or `false` in production (server refuses to start if `true` in production)
 - `PUBLIC_UPLOAD_DIR` — Public avatars directory (default: `backend/uploads`; only `/uploads/avatars` is served publicly)
 - `PRIVATE_UPLOAD_DIR` — Private worker KYC documents directory **outside** web root (default: `backend/private_uploads`)
 
 ### External Providers (configure only the providers you enable)
-- **Supabase Auth:** `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and optionally `SUPABASE_JWT_SECRET`
-- **SMS OTP (Phone Login):**
-  - **MSG91:** `MSG91_AUTH_KEY` + `MSG91_TEMPLATE_ID`
-  - **Twilio:** `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN` + `TWILIO_FROM_NUMBER`
-  - If neither is configured, Phone OTP returns `503` and is disabled in the UI.
+- **Supabase Auth (Email, Google OAuth, and Phone OTP via Twilio Verify):**
+  - Backend: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and optionally `SUPABASE_JWT_SECRET`
+  - Frontend: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`
+  - Configure Twilio Verify credentials (`Twilio Account SID`, `Twilio Auth Token`, `Twilio Verify Service SID`) exclusively inside **Supabase Dashboard → Authentication → Sign In / Providers → Phone → Twilio Verify**. Never put Twilio secrets in `.env` or frontend variables.
+  - Legacy MSG91 docs/archive: `docs/integrations/MSG91_LEGACY.md`.
 - **Razorpay (Online UPI/Card & Wallet Top-Up):**
   - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`
   - Point Razorpay webhook to `POST https://api.yourdomain.com/api/payments/webhook/razorpay`.

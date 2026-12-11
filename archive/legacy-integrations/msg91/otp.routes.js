@@ -1,3 +1,6 @@
+// ARCHIVED LEGACY INTEGRATION (DISABLED) — See docs/integrations/MSG91_LEGACY.md
+// Never import or invoke from active application code.
+
 import express from 'express';
 import { env } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.js';

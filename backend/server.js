@@ -16,7 +16,6 @@ import complaintRoutes from './routes/complaint.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import documentsRoutes from './routes/documents.routes.js';
 import paymentRoutes from './routes/payment.routes.js';
-import otpRoutes from './routes/otp.routes.js';
 import notificationsRoutes from './routes/notifications.routes.js';
 
 validateEnvConfig(process.env);
@@ -103,7 +102,6 @@ app.use('/api/complaints', sensitiveLimiter, complaintRoutes);
 app.use('/api/admin', sensitiveLimiter, adminRoutes);
 app.use('/api/documents', sensitiveLimiter, documentsRoutes);
 app.use('/api/payments', paymentRoutes);
-app.use('/api/otp', sensitiveLimiter, otpRoutes);
 app.use('/api/notifications', notificationsRoutes);
 
 app.use((err, _req, res, _next) => {

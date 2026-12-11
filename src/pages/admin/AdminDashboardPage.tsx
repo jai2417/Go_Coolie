@@ -3,8 +3,16 @@ import { apiRequest, openProtectedDocument } from '../../services/api';
 import { useToast } from '../../hooks/useToast';
 import type { Booking, Complaint, CustomerProfile, ServiceCategory, WorkerProfile } from '../../types';
 import { BookingStatusBadge } from '../../components/BookingStatusBadge';
+import { ChangePasswordCard } from '../../components/ChangePasswordCard';
 
-type AdminTab = 'analytics' | 'workers' | 'customers' | 'bookings' | 'services' | 'complaints';
+type AdminTab =
+  | 'analytics'
+  | 'workers'
+  | 'customers'
+  | 'bookings'
+  | 'services'
+  | 'complaints'
+  | 'security';
 
 interface AdminStats {
   total_customers: number;
@@ -174,6 +182,7 @@ export const AdminDashboardPage: React.FC = () => {
             ['bookings', `Bookings (${bookings.length})`],
             ['services', 'Service Categories'],
             ['complaints', `Disputes (${stats?.open_complaints || 0} open)`],
+            ['security', 'Account & Security'],
           ] as [AdminTab, string][]
         ).map(([key, label]) => (
           <button
@@ -327,7 +336,6 @@ export const AdminDashboardPage: React.FC = () => {
               <tr>
                 <th className="p-3">Customer</th>
                 <th className="p-3">Phone</th>
-                <th className="p-3">Wallet</th>
                 <th className="p-3">Status</th>
                 <th className="p-3">Action</th>
               </tr>
@@ -340,7 +348,6 @@ export const AdminDashboardPage: React.FC = () => {
                     <div className="text-muted">{c.email}</div>
                   </td>
                   <td className="p-3 font-mono-num">{c.phone || '—'}</td>
-                  <td className="p-3 font-mono-num">₹{Number(c.wallet_balance || 0).toFixed(2)}</td>
                   <td className="p-3">{c.is_active ? 'Active' : 'Disabled'}</td>
                   <td className="p-3">
                     <button
@@ -481,6 +488,12 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
             ))
           )}
+        </div>
+      )}
+
+      {tab === 'security' && (
+        <div className="max-w-md">
+          <ChangePasswordCard />
         </div>
       )}
     </div>

@@ -1,3 +1,6 @@
+// ARCHIVED LEGACY INTEGRATION (DISABLED) — See docs/integrations/MSG91_LEGACY.md
+// Never import or invoke from active application code.
+
 const MSG91_SDK_URLS = [
   'https://verify.msg91.com/otp-provider.js',
   'https://verify.phone91.com/otp-provider.js',

@@ -4,10 +4,10 @@ import { apiRequest, openProtectedDocument } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
 import { MobileOtpVerifier } from '../../components/MobileOtpVerifier';
+import { ChangePasswordCard } from '../../components/ChangePasswordCard';
 import type {
   Complaint,
   ServiceCategory,
-  WorkerAvailabilitySlot,
   WorkerDocument,
   WorkerOfferedService,
   WorkerProfile,
@@ -22,8 +22,6 @@ const DOC_SLOTS: { type: WorkerDocument['doc_type']; label: string; required?: b
   { type: 'SKILL_PROOF', label: 'Skill Proof / License' },
 ];
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
 export const WorkerProfilePage: React.FC = () => {
   const { updateLocalUser } = useAuth();
   const { toast } = useToast();
@@ -32,7 +30,6 @@ export const WorkerProfilePage: React.FC = () => {
   const [worker, setWorker] = useState<WorkerProfile | null>(null);
   const [docs, setDocs] = useState<WorkerDocument[]>([]);
   const [extraServices, setExtraServices] = useState<Record<string, { enabled: boolean; rate: string }>>({});
-  const [slots, setSlots] = useState<WorkerAvailabilitySlot[]>([]);
   const [complaints, setComplaints] = useState<Complaint[]>([]);
 
   const [professionSearch, setProfessionSearch] = useState('');
@@ -60,14 +57,11 @@ export const WorkerProfilePage: React.FC = () => {
       apiRequest<{ services: WorkerOfferedService[] }>('/workers/me/services').catch(() => ({
         services: [] as WorkerOfferedService[],
       })),
-      apiRequest<{ slots: WorkerAvailabilitySlot[] }>('/workers/me/availability').catch(() => ({
-        slots: [] as WorkerAvailabilitySlot[],
-      })),
       apiRequest<{ complaints: Complaint[] }>('/complaints/mine').catch(() => ({
         complaints: [] as Complaint[],
       })),
     ])
-      .then(([sRes, wRes, msRes, avRes, cmpRes]) => {
+      .then(([sRes, wRes, msRes, cmpRes]) => {
         setServices(sRes.services);
         setWorker(wRes.worker);
         setDocs(wRes.documents);
@@ -95,20 +89,6 @@ export const WorkerProfilePage: React.FC = () => {
           };
         }
         setExtraServices(svcMap);
-
-        if (avRes.slots.length > 0) {
-          setSlots(avRes.slots);
-        } else {
-          setSlots(
-            [1, 2, 3, 4, 5, 6].map((day) => ({
-              available_date: null,
-              weekday: day,
-              start_time: '09:00',
-              end_time: '19:00',
-              is_available: 1,
-            }))
-          );
-        }
       })
       .catch(() => undefined);
   }, []);
@@ -191,16 +171,26 @@ export const WorkerProfilePage: React.FC = () => {
     }
   }
 
-  async function handleSaveAvailability() {
+  async function handleToggleAvailability(checked: boolean) {
     try {
-      const res = await apiRequest<{ slots: WorkerAvailabilitySlot[] }>('/workers/me/availability', {
-        method: 'PUT',
-        body: JSON.stringify({ slots }),
+      await apiRequest('/workers/availability', {
+        method: 'PATCH',
+        body: JSON.stringify({ is_available: checked }),
       });
-      setSlots(res.slots);
-      toast('Weekly availability schedule saved!', 'success');
+      setWorker((prev) => {
+        if (!prev) return prev;
+        const next = { ...prev, is_available: checked ? 1 : 0 };
+        updateLocalUser(next);
+        return next;
+      });
+      toast(
+        checked
+          ? '🟢 Available — You are now visible to customers'
+          : '⚫ Not Available — Hidden from customer search',
+        checked ? 'success' : 'warning'
+      );
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Failed to save availability', 'error');
+      toast(err instanceof Error ? err.message : 'Failed to update availability', 'error');
     }
   }
 
@@ -503,9 +493,15 @@ export const WorkerProfilePage: React.FC = () => {
 
         {/* Multi-Service & Per-Service Rate Configuration */}
         <div className="gc-card p-5 space-y-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-mid">
-            Additional Services &amp; Per-Service Rates
-          </h3>
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-mid">
+              Additional Services &amp; Per-Service Rates
+            </h3>
+            <p className="text-[11px] text-mid mt-0.5">
+              Optional: select extra services if you work across multiple skills and set your own
+              rate for each.
+            </p>
+          </div>
           <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
             {services.map((s) => {
               const isPrimary = s.slug === serviceSlug;
@@ -532,27 +528,30 @@ export const WorkerProfilePage: React.FC = () => {
                           },
                         }))
                       }
-                      className="accent-gold"
+                      className="accent-gold shrink-0"
                     />
                     <span className="truncate font-semibold text-charcoal">
                       {s.icon} {s.name} {isPrimary ? '(Primary)' : ''}
                     </span>
                   </label>
-                  <input
-                    type="number"
-                    min={50}
-                    className="gc-input py-1 px-2 w-24 text-xs font-mono-num"
-                    value={entry.rate}
-                    onChange={(e) =>
-                      setExtraServices((prev) => ({
-                        ...prev,
-                        [s.slug]: {
-                          enabled: isPrimary || entry.enabled,
-                          rate: e.target.value,
-                        },
-                      }))
-                    }
-                  />
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span className="text-mid font-semibold">₹</span>
+                    <input
+                      type="number"
+                      min={50}
+                      className="gc-input !w-24 py-1 px-2 text-xs font-mono-num shrink-0"
+                      value={entry.rate}
+                      onChange={(e) =>
+                        setExtraServices((prev) => ({
+                          ...prev,
+                          [s.slug]: {
+                            enabled: isPrimary || entry.enabled,
+                            rate: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                  </div>
                 </div>
               );
             })}
@@ -566,63 +565,31 @@ export const WorkerProfilePage: React.FC = () => {
           </button>
         </div>
 
-        {/* Weekly Availability Slots */}
-        <div className="gc-card p-5 space-y-3">
+        {/* Simple Availability Toggle (Replaces Weekly Timetable) */}
+        <div className="gc-card p-5 space-y-2">
           <h3 className="text-xs font-bold uppercase tracking-wider text-mid">
-            Weekly Working Hours
+            Work Availability
           </h3>
-          <div className="space-y-2">
-            {slots.map((slot, idx) => (
-              <div
-                key={idx}
-                className="flex items-center gap-2 text-xs bg-parchment/50 p-2 rounded border border-border"
-              >
-                <span className="w-10 font-bold text-charcoal">
-                  {slot.weekday != null ? WEEKDAYS[slot.weekday] : 'Day'}
-                </span>
-                <input
-                  type="time"
-                  className="gc-input py-1 px-2 text-xs"
-                  value={slot.start_time.slice(0, 5)}
-                  onChange={(e) =>
-                    setSlots((prev) =>
-                      prev.map((item, i) => (i === idx ? { ...item, start_time: e.target.value } : item))
-                    )
-                  }
-                />
-                <span className="text-muted">to</span>
-                <input
-                  type="time"
-                  className="gc-input py-1 px-2 text-xs"
-                  value={slot.end_time.slice(0, 5)}
-                  onChange={(e) =>
-                    setSlots((prev) =>
-                      prev.map((item, i) => (i === idx ? { ...item, end_time: e.target.value } : item))
-                    )
-                  }
-                />
-                <input
-                  type="checkbox"
-                  checked={Boolean(slot.is_available)}
-                  onChange={(e) =>
-                    setSlots((prev) =>
-                      prev.map((item, i) =>
-                        i === idx ? { ...item, is_available: e.target.checked ? 1 : 0 } : item
-                      )
-                    )
-                  }
-                  className="accent-sage"
-                />
+          <label className="flex items-center justify-between gap-3 p-3.5 rounded-lg border border-border bg-parchment/50 cursor-pointer">
+            <div>
+              <div className="text-sm font-bold text-charcoal">
+                {worker?.is_available
+                  ? '🟢 Available for Work'
+                  : '⚫ Not Available'}
               </div>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={handleSaveAvailability}
-            className="gc-btn-sage w-full py-2.5 text-xs"
-          >
-            Save Availability Schedule
-          </button>
+              <div className="text-[11px] text-mid mt-0.5">
+                {worker?.is_available
+                  ? 'Your profile is shown in the customer available list.'
+                  : 'Your profile is hidden from customer search until you toggle back on.'}
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={Boolean(worker?.is_available)}
+              onChange={(e) => void handleToggleAvailability(e.target.checked)}
+              className="w-5 h-5 accent-sage cursor-pointer shrink-0"
+            />
+          </label>
         </div>
 
         {/* Worker Support & Disputes */}
@@ -662,6 +629,8 @@ export const WorkerProfilePage: React.FC = () => {
             </div>
           )}
         </form>
+
+        <ChangePasswordCard />
       </div>
     </div>
   );

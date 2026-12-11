@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Share2, Upload, Wallet } from 'lucide-react';
+import { Share2, Upload } from 'lucide-react';
 import { apiRequest, resolveAssetUrl } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
 import { MobileOtpVerifier } from '../../components/MobileOtpVerifier';
+import { ChangePasswordCard } from '../../components/ChangePasswordCard';
 import type { Complaint, CustomerAddress, CustomerProfile } from '../../types';
 
 export const CustomerProfilePage: React.FC = () => {
@@ -19,7 +20,6 @@ export const CustomerProfilePage: React.FC = () => {
 
   const [profile, setProfile] = useState<CustomerProfile | null>(null);
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
-  const [walletBalance, setWalletBalance] = useState(0);
   const [complaints, setComplaints] = useState<Complaint[]>([]);
 
   const [fullName, setFullName] = useState('');
@@ -36,14 +36,12 @@ export const CustomerProfilePage: React.FC = () => {
     let active = true;
     Promise.all([
       apiRequest<{ customer: CustomerProfile; addresses: CustomerAddress[] }>('/customers/profile'),
-      apiRequest<{ balance: number }>('/customers/wallet'),
       apiRequest<{ complaints: Complaint[] }>('/complaints/mine'),
     ])
-      .then(([pRes, wRes, cRes]) => {
+      .then(([pRes, cRes]) => {
         if (!active) return;
         setProfile(pRes.customer);
         setAddresses(pRes.addresses);
-        setWalletBalance(wRes.balance);
         setComplaints(cRes.complaints);
 
         setFullName(pRes.customer.full_name || '');
@@ -272,19 +270,8 @@ export const CustomerProfilePage: React.FC = () => {
           </button>
         </form>
 
-        {/* Right Column: Wallet, Saved Addresses, Invite Friends, Support */}
+        {/* Right Column: Saved Addresses, Invite Friends, Support */}
         <div className="space-y-4">
-          <div className="rounded-[20px] bg-gradient-to-br from-gold to-walnut p-5 text-white shadow-card">
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase text-white/80">
-                <Wallet className="w-4 h-4" /> Wallet Balance
-              </div>
-              <span className="font-mono-num text-2xl font-bold">₹{walletBalance.toFixed(2)}</span>
-            </div>
-            <p className="text-[11px] text-white/85 leading-relaxed mt-2">
-              Online wallet top-ups are disabled until a payment gateway webhook is configured. Existing verified balances can be used at checkout, or you can pay the worker directly in cash.
-            </p>
-          </div>
 
           <div className="gc-card p-5 space-y-2.5">
             <div className="flex items-center justify-between">
@@ -369,6 +356,8 @@ export const CustomerProfilePage: React.FC = () => {
               </div>
             )}
           </form>
+
+          <ChangePasswordCard />
 
           <button
             type="button"
