@@ -8,6 +8,12 @@ import {
   notifyEligibleWorkersForBroadcast,
 } from '../services/notifications.js';
 import {
+  distanceCheck,
+  findEligibleWorkersForRequest,
+  getBroadcastEligibility,
+  serviceMatchSql,
+} from '../services/dispatch.js';
+import {
   asyncHandler,
   cleanStr,
   generateArrivalCode,
@@ -43,6 +49,65 @@ function redactUnassignedBooking(booking, workerId) {
     copy.quotations = copy.quotations.filter((q) => q.worker_id === workerId);
   }
   return copy;
+}
+
+function parseCoordinate(raw, limit) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && Math.abs(n) <= limit ? n : null;
+}
+
+/**
+ * Accepts the browser's datetime-local value ("YYYY-MM-DDTHH:mm") and returns a MySQL
+ * DATETIME string, rejecting malformed, past or far-future times with a clear 400.
+ */
+export function parseScheduledAt(raw, nowMs = Date.now()) {
+  const value = cleanStr(raw, 32);
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2})?$/);
+  const parsed = match ? new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:00`) : null;
+  const sameCalendarDay =
+    parsed &&
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.getFullYear() === Number(match[1]) &&
+    parsed.getMonth() + 1 === Number(match[2]) &&
+    parsed.getDate() === Number(match[3]);
+  if (!match || !sameCalendarDay) {
+    throw httpError(400, 'Please pick a valid preferred date and time', 'INVALID_SCHEDULE');
+  }
+  if (parsed.getTime() < nowMs - 60 * 60 * 1000) {
+    throw httpError(400, 'The preferred time is in the past. Please pick a future time.', 'INVALID_SCHEDULE');
+  }
+  if (parsed.getTime() > nowMs + 90 * 24 * 60 * 60 * 1000) {
+    throw httpError(400, 'Bookings can be scheduled up to 90 days ahead', 'INVALID_SCHEDULE');
+  }
+  return `${match[1]}-${match[2]}-${match[3]} ${match[4]}:${match[5]}:00`;
+}
+
+/** Workers who declined this request as a direct request — they should not get it again. */
+async function getDeclinedWorkerIds(bookingId, conn = null) {
+  const sql = `SELECT DISTINCT changed_by_id FROM booking_status_history
+               WHERE booking_id = ? AND changed_by_role = 'WORKER'
+                 AND from_status = 'REQUESTED' AND to_status = 'REQUESTED' AND changed_by_id IS NOT NULL`;
+  const rows =
+    conn && typeof conn.execute === 'function'
+      ? (await conn.execute(sql, [bookingId]))[0]
+      : await query(sql, [bookingId]);
+  return rows.map((r) => Number(r.changed_by_id));
+}
+
+/** Live "who can see my request" summary for the customer while a booking is REQUESTED. */
+async function buildDispatchSummary(booking) {
+  if (!booking || booking.status !== 'REQUESTED') return null;
+  if (booking.worker_id) {
+    return { mode: 'direct', worker_name: booking.worker_name || null };
+  }
+  const eligible = await findEligibleWorkersForRequest({
+    serviceSlug: booking.service_slug,
+    customerLat: booking.customer_lat,
+    customerLng: booking.customer_lng,
+    excludeWorkerIds: await getDeclinedWorkerIds(booking.id),
+  });
+  return { mode: 'broadcast', eligible_workers: eligible.length };
 }
 
 async function recordHistory(conn, bookingId, fromStatus, toStatus, role, userId, note = null) {
@@ -205,6 +270,7 @@ router.post(
     if (schedType === 'SCHEDULED' && !scheduled_at) {
       throw httpError(400, 'Please select a preferred date and time');
     }
+    const scheduledAtSql = schedType === 'SCHEDULED' ? parseScheduledAt(scheduled_at) : null;
 
     let selectedWorkerId = null;
     let selectedWorkerRate = null;
@@ -227,8 +293,9 @@ router.post(
 
     const svcRows = await query('SELECT name FROM services WHERE slug = ? LIMIT 1', [cleanSlug]);
     const serviceLabel = cleanStr(custom_service, 120) || svcRows[0]?.name || cleanSlug;
-    const latNum = customer_lat != null && customer_lat !== '' ? Number(customer_lat) : null;
-    const lngNum = customer_lng != null && customer_lng !== '' ? Number(customer_lng) : null;
+    const latNum = parseCoordinate(customer_lat, 90);
+    const lngNum = parseCoordinate(customer_lng, 180);
+    let notifiedWorkers = 0;
 
     const bookingId = await withTransaction(async (conn) => {
       const [result] = await conn.execute(
@@ -244,7 +311,7 @@ router.post(
           cleanProblem,
           cleanStr(notes, 500) || null,
           schedType,
-          schedType === 'SCHEDULED' ? scheduled_at : null,
+          scheduledAtSql,
           cleanAddress,
           latNum,
           lngNum,
@@ -272,13 +339,14 @@ router.post(
             bookingId: newId,
             title: `New Direct Request #${newId}`,
             message: `${custRows[0].full_name} requested you for ${serviceLabel} (${
-              schedType === 'SCHEDULED' ? `Scheduled: ${scheduled_at}` : 'ASAP'
+              schedType === 'SCHEDULED' ? `Scheduled: ${scheduledAtSql.slice(0, 16)}` : 'ASAP'
             }) at ${cleanAddress}.`,
           },
           conn
         );
+        notifiedWorkers = 1;
       } else {
-        await notifyEligibleWorkersForBroadcast(
+        notifiedWorkers = await notifyEligibleWorkersForBroadcast(
           {
             bookingId: newId,
             serviceSlug: cleanSlug,
@@ -296,8 +364,15 @@ router.post(
       return newId;
     });
 
-    const full = await getFullBooking(bookingId, 'worker');
-    res.status(201).json({ booking: full });
+    // The requesting customer is the viewer here (they need their arrival PIN)
+    const full = await getFullBooking(bookingId, 'customer');
+    res.status(201).json({
+      booking: full,
+      dispatch: {
+        mode: selectedWorkerId ? 'direct' : 'broadcast',
+        notified_workers: notifiedWorkers,
+      },
+    });
   })
 );
 
@@ -374,50 +449,62 @@ router.get(
     );
     const myJobs = myJobRows.map((b) => sanitizeBookingForViewer(b, 'worker'));
 
-    let broadcastRequests = [];
-    if (worker.is_available && worker.verification_status === 'APPROVED' && worker.mobile_verified) {
-      const openRows = await query(
-        `SELECT b.*, s.name AS service_name, s.icon AS service_icon,
-                c.full_name AS customer_name,
-                (SELECT COUNT(*) FROM worker_quotations q WHERE q.booking_id = b.id AND q.worker_id = ?) AS already_quoted
-         FROM bookings b
-         LEFT JOIN services s ON s.slug = b.service_slug
-         JOIN customers c ON c.id = b.customer_id
-         WHERE b.status = 'REQUESTED'
-           AND b.worker_id IS NULL
-           AND (
-             b.service_slug = ?
-             OR ? = 'other'
-             OR EXISTS (
-               SELECT 1 FROM worker_services ws
-               JOIN services s2 ON s2.id = ws.service_id
-               WHERE ws.worker_id = ? AND s2.slug = b.service_slug AND ws.is_active = 1
-             )
-           )
-         ORDER BY b.id DESC`,
-        [
-          req.user.id,
-          worker.primary_service_slug,
-          worker.primary_service_slug,
-          req.user.id,
-        ]
-      );
-      broadcastRequests = openRows
-        .map((b) => {
-          const dist = haversineKm(worker.latitude, worker.longitude, b.customer_lat, b.customer_lng);
-          const safe = redactUnassignedBooking(b, req.user.id);
-          return {
-            ...safe,
-            is_direct_request: false,
-            distance_km: dist,
-          };
-        })
-        .filter((b) => b.distance_km === null || b.distance_km <= Number(worker.service_radius_km || 20));
-    }
+    // Open broadcast requests matching this worker's services & radius (same rules as dispatch,
+    // see services/dispatch.js). Requests this worker already declined are not shown again.
+    const openRows = await query(
+      `SELECT b.*, s.name AS service_name, s.icon AS service_icon,
+              c.full_name AS customer_name,
+              (SELECT COUNT(*) FROM worker_quotations q WHERE q.booking_id = b.id AND q.worker_id = ?) AS already_quoted
+       FROM bookings b
+       LEFT JOIN services s ON s.slug = b.service_slug
+       JOIN customers c ON c.id = b.customer_id
+       JOIN workers w ON w.id = ?
+       WHERE b.status = 'REQUESTED'
+         AND b.worker_id IS NULL
+         AND ${serviceMatchSql('b.service_slug')}
+         AND NOT EXISTS (
+           SELECT 1 FROM booking_status_history h
+           WHERE h.booking_id = b.id AND h.changed_by_role = 'WORKER' AND h.changed_by_id = w.id
+             AND h.from_status = 'REQUESTED' AND h.to_status = 'REQUESTED'
+         )
+       ORDER BY b.id DESC`,
+      [req.user.id, req.user.id]
+    );
+    const matchingOpen = openRows
+      .map((b) => {
+        const { distance_km: dist, within_radius: within } = distanceCheck(
+          worker,
+          b.customer_lat,
+          b.customer_lng
+        );
+        return { booking: b, dist, within };
+      })
+      .filter((m) => m.within);
+
+    const eligibility = getBroadcastEligibility(worker);
+    const broadcastRequests = eligibility.eligible
+      ? matchingOpen.map(({ booking, dist }) => ({
+          ...redactUnassignedBooking(booking, req.user.id),
+          is_direct_request: false,
+          distance_km: dist,
+        }))
+      : [];
 
     const openRequests = [...directRequests, ...broadcastRequests];
 
-    res.json({ myJobs, openRequests, directRequests });
+    res.json({
+      myJobs,
+      openRequests,
+      directRequests,
+      broadcast: {
+        eligible: eligibility.eligible,
+        blocked_reasons: eligibility.reasons,
+        // Requests waiting nearby that this worker cannot see until the reasons above are fixed
+        hidden_open_requests: eligibility.eligible ? 0 : matchingOpen.length,
+        service_radius_km: Number(worker.service_radius_km || 0) || null,
+        has_location: worker.latitude != null && worker.longitude != null,
+      },
+    });
   })
 );
 
@@ -432,6 +519,9 @@ router.get(
 
     if (req.user.role === 'customer' && booking.customer_id !== req.user.id) {
       throw httpError(403, 'Access denied');
+    }
+    if (req.user.role === 'customer') {
+      return res.json({ booking: { ...booking, dispatch: await buildDispatchSummary(booking) } });
     }
     if (req.user.role === 'worker') {
       if (booking.worker_id === req.user.id) {
@@ -532,7 +622,10 @@ router.post(
     });
 
     const full = await getFullBooking(bookingId, 'worker');
-    res.status(201).json({ booking: full });
+    // A quoting worker on an unassigned (broadcast) request must not receive the customer's
+    // contact details, exact address or GPS before the customer picks them.
+    const visible = full.worker_id === req.user.id ? full : redactUnassignedBooking(full, req.user.id);
+    res.status(201).json({ booking: visible });
   })
 );
 
@@ -693,6 +786,32 @@ router.patch(
         },
         conn
       );
+
+      // Close out competing quotations (same as when the customer picks a quote) and tell
+      // those workers the request is taken, so it does not linger as "pending" for them.
+      const [otherQuotes] = await conn.execute(
+        `SELECT worker_id FROM worker_quotations
+         WHERE booking_id = ? AND worker_id <> ? AND status = 'PENDING'`,
+        [bookingId, req.user.id]
+      );
+      await conn.execute(
+        `UPDATE worker_quotations
+         SET status = IF(worker_id = ?, 'ACCEPTED', 'REJECTED')
+         WHERE booking_id = ? AND status = 'PENDING'`,
+        [req.user.id, bookingId]
+      );
+      for (const oq of otherQuotes) {
+        await createNotification(
+          {
+            recipientRole: 'WORKER',
+            recipientId: oq.worker_id,
+            bookingId,
+            title: `Booking #${bookingId} Assigned`,
+            message: `Another worker accepted Booking #${bookingId} before your quotation was chosen.`,
+          },
+          conn
+        );
+      }
     });
 
     const full = await getFullBooking(bookingId, 'worker');
@@ -746,16 +865,21 @@ router.patch(
       );
 
       const [custRows] = await conn.execute('SELECT full_name FROM customers WHERE id = ?', [booking.customer_id]);
+      const [svcRows] = await conn.execute('SELECT name FROM services WHERE slug = ? LIMIT 1', [
+        booking.service_slug,
+      ]);
       await notifyEligibleWorkersForBroadcast(
         {
           bookingId,
           serviceSlug: booking.service_slug,
-          serviceName: booking.custom_service || booking.service_slug,
+          serviceName: booking.custom_service || svcRows[0]?.name || booking.service_slug,
           customerName: custRows[0]?.full_name || 'Customer',
           customerLat: booking.customer_lat,
           customerLng: booking.customer_lng,
           addressText: booking.address_text,
           scheduledType: booking.scheduled_type,
+          // the worker who declined should not be pinged about the same job again
+          excludeWorkerIds: await getDeclinedWorkerIds(bookingId, conn),
         },
         conn
       );

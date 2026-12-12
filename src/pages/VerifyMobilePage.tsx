@@ -1,19 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Loader2, LogOut, ShieldAlert, Smartphone } from 'lucide-react';
-import { useAuth, type ProfilePhoneOtpFlow } from '../hooks/useAuth';
+import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
-import { apiRequest } from '../services/api';
-import {
-  getConfiguredOtpLength,
-  isValidIndianMobile,
-  normalizeIndianPhoneDigits,
-} from '../lib/phone';
+import { isValidIndianMobile, normalizeIndianPhoneDigits } from '../lib/phone';
 import { OtpVerificationCard } from '../components/OtpVerificationCard';
 import type { CustomerProfile, WorkerProfile } from '../types';
 
 export const VerifyMobilePage: React.FC = () => {
-  const { session, sendProfilePhoneOtp, verifyProfilePhoneOtp, logout } = useAuth();
+  const { session, otpConfig, requestOtp, verifyMobileOtp, logout } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
 
@@ -23,23 +18,13 @@ export const VerifyMobilePage: React.FC = () => {
   const [fullName, setFullName] = useState(() => user?.full_name || '');
   const [phone, setPhone] = useState(() => normalizeIndianPhoneDigits(user?.phone || ''));
   const [otpStage, setOtpStage] = useState(false);
-  const [activeFlow, setActiveFlow] = useState<ProfilePhoneOtpFlow>('sms');
-  const [otpLength, setOtpLength] = useState<number>(() => getConfiguredOtpLength());
-  const [providerReady, setProviderReady] = useState<boolean>(true);
+  const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [resendAfter, setResendAfter] = useState(otpConfig.resendCooldownSeconds);
   const [sending, setSending] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const inFlightRef = useRef(false);
-
-  useEffect(() => {
-    apiRequest<{ phone_otp_enabled: boolean; otp_length?: number }>('/auth/providers')
-      .then((res) => {
-        setProviderReady(Boolean(res.phone_otp_enabled));
-        if (res.otp_length) setOtpLength(res.otp_length);
-      })
-      .catch(() => undefined);
-  }, []);
 
   if (!session) {
     return <Navigate to="/" replace />;
@@ -63,6 +48,7 @@ export const VerifyMobilePage: React.FC = () => {
   }
 
   const cleanPhone = normalizeIndianPhoneDigits(phone);
+  const providerReady = !otpConfig.loaded || otpConfig.enabled;
 
   async function handleRequestOtp(e?: React.FormEvent) {
     if (e) e.preventDefault();
@@ -86,12 +72,16 @@ export const VerifyMobilePage: React.FC = () => {
     setSuccessMsg(null);
 
     try {
-      const flow = await sendProfilePhoneOtp(cleanPhone);
-      setActiveFlow(flow);
+      const sent = await requestOtp({ purpose: 'verify_mobile', phone: cleanPhone });
+      setDevOtp(sent.devOtp);
+      setResendAfter(sent.resendAfterSeconds);
       setOtpStage(true);
-      toast(`OTP sent via SMS to +91 ${cleanPhone}`, 'success');
+      toast(
+        sent.devOtp ? `Dev mode: OTP is ${sent.devOtp}` : `OTP sent by SMS to +91 ${cleanPhone}`,
+        'success'
+      );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to send OTP via Twilio Verify.';
+      const msg = err instanceof Error ? err.message : 'Unable to send OTP right now.';
       setErrorMsg(msg);
       toast(msg, 'error');
     } finally {
@@ -100,7 +90,7 @@ export const VerifyMobilePage: React.FC = () => {
     }
   }
 
-  async function handleVerifyOtp(otpCode: string, activeLen: number) {
+  async function handleVerifyOtp(otpCode: string) {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setVerifying(true);
@@ -108,10 +98,7 @@ export const VerifyMobilePage: React.FC = () => {
     setSuccessMsg(null);
 
     try {
-      const updatedUser = await verifyProfilePhoneOtp(cleanPhone, otpCode, activeFlow, {
-        otpLength: activeLen,
-        fullName: fullName.trim(),
-      });
+      const updatedUser = await verifyMobileOtp(cleanPhone, otpCode, { fullName: fullName.trim() });
       setSuccessMsg('Mobile number verified and profile saved!');
       toast('Mobile verified successfully!', 'success');
 
@@ -125,9 +112,7 @@ export const VerifyMobilePage: React.FC = () => {
       }
     } catch (err) {
       const msg =
-        err instanceof Error
-          ? err.message
-          : 'OTP verification or profile persistence failed. Please retry.';
+        err instanceof Error ? err.message : 'OTP verification failed. Please retry.';
       setErrorMsg(msg);
       toast(msg, 'error');
     } finally {
@@ -142,22 +127,26 @@ export const VerifyMobilePage: React.FC = () => {
         {otpStage ? (
           <OtpVerificationCard
             phoneDigits={cleanPhone}
-            title="Mandatory Mobile Verification"
-            subtitle={`Enter the SMS OTP sent to verify your ${
+            title="Verify your mobile number"
+            subtitle={`Enter the ${otpConfig.otpLength}-digit code sent to verify your ${
               role === 'worker' ? 'Worker Partner' : 'Customer'
             } account`}
-            otpLength={otpLength}
+            otpLength={otpConfig.otpLength}
+            cooldownSeconds={resendAfter}
             submitting={verifying}
             resending={sending}
             errorMessage={errorMsg}
             successMessage={successMsg}
             submitLabel="Verify & Complete Setup"
+            providerLabel={otpConfig.label}
+            devOtp={devOtp}
             onVerify={handleVerifyOtp}
             onResend={() => handleRequestOtp()}
             onEditPhone={() => {
               setOtpStage(false);
               setErrorMsg(null);
               setSuccessMsg(null);
+              setDevOtp(null);
             }}
           />
         ) : (
@@ -170,7 +159,7 @@ export const VerifyMobilePage: React.FC = () => {
                     : 'bg-gold-light text-walnut border border-gold-medium'
                 }`}
               >
-                {role === 'worker' ? '🔧 Worker Verification Gate' : '🏠 Customer Verification Gate'}
+                {role === 'worker' ? '🔧 Worker Verification' : '🏠 Customer Verification'}
               </span>
               <button
                 type="button"
@@ -188,8 +177,8 @@ export const VerifyMobilePage: React.FC = () => {
               <h1 className="font-display text-2xl text-walnut">Verify your mobile number</h1>
               <p className="text-xs text-mid leading-relaxed">
                 For safety and trusted service bookings, all{' '}
-                {role === 'worker' ? 'worker partner' : 'customer'} accounts must verify a mobile
-                number via SMS OTP before entering the dashboard.
+                {role === 'worker' ? 'worker partner' : 'customer'} accounts verify a mobile
+                number with a one-time SMS code before using the app.
               </p>
             </div>
 
@@ -197,8 +186,10 @@ export const VerifyMobilePage: React.FC = () => {
               <div className="p-3 rounded-[12px] bg-terra-light border border-terra/30 text-terra text-xs font-semibold flex items-start gap-2">
                 <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
-                  Supabase Phone OTP (Twilio Verify) is currently unavailable. Verification cannot be
-                  skipped.
+                  Mobile OTP is not configured on this server yet, so verification is temporarily
+                  unavailable.
+                  {import.meta.env.DEV &&
+                    ' (Developer: set ALLOW_DEV_OTP=true in backend/.env for local testing, or configure an SMS provider — see README.)'}
                 </span>
               </div>
             )}
@@ -253,7 +244,7 @@ export const VerifyMobilePage: React.FC = () => {
 
               <button
                 type="submit"
-                disabled={sending || !providerReady}
+                disabled={sending || !providerReady || !otpConfig.loaded}
                 className="gc-btn-gold w-full py-3.5 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 {sending ? (
@@ -261,7 +252,7 @@ export const VerifyMobilePage: React.FC = () => {
                 ) : (
                   <Smartphone className="w-4 h-4" />
                 )}
-                <span>{sending ? 'Sending Verification OTP...' : 'Send Verification OTP'}</span>
+                <span>{sending ? 'Sending OTP...' : 'Send Verification OTP'}</span>
               </button>
             </form>
           </div>

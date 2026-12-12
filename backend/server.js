@@ -17,6 +17,8 @@ import adminRoutes from './routes/admin.routes.js';
 import documentsRoutes from './routes/documents.routes.js';
 import paymentRoutes from './routes/payment.routes.js';
 import notificationsRoutes from './routes/notifications.routes.js';
+import otpRoutes from './routes/otp.routes.js';
+import { purgeOldOtpChallenges } from './services/otp.js';
 
 validateEnvConfig(process.env);
 
@@ -94,6 +96,7 @@ app.get('/api/health', async (_req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/otp', otpRoutes);
 app.use('/api/services', servicesRoutes);
 app.use('/api/customers', sensitiveLimiter, customerRoutes);
 app.use('/api/workers', sensitiveLimiter, workerRoutes);
@@ -117,12 +120,32 @@ app.use((err, _req, res, _next) => {
   });
 });
 
+function logOtpProvider() {
+  const provider = env.otp.provider;
+  if (provider === 'dev') {
+    console.warn(
+      '[GoCoolie API] Mobile OTP: DEVELOPMENT MODE — codes are printed here and shown in the app; no SMS is sent.'
+    );
+  } else if (provider === 'none') {
+    console.warn(
+      '[GoCoolie API] Mobile OTP: NOT CONFIGURED — customers/workers cannot verify mobiles. Set ALLOW_DEV_OTP=true for local testing, or configure TWILIO_* / FAST2SMS_API_KEY (see README).'
+    );
+  } else {
+    console.log(`[GoCoolie API] Mobile OTP provider: ${provider}`);
+  }
+}
+
 async function start() {
   try {
     await verifyDbConnection();
     await ensureSeedData();
+    await purgeOldOtpChallenges().catch(() => undefined);
+    setInterval(() => {
+      purgeOldOtpChallenges().catch(() => undefined);
+    }, 60 * 60 * 1000).unref();
     app.listen(env.port, () => {
       console.log(`[GoCoolie API] Listening on port ${env.port} (${env.nodeEnv})`);
+      logOtpProvider();
     });
   } catch (err) {
     console.error('[GoCoolie API] Startup failed:', err.message);

@@ -1,16 +1,48 @@
 import { createContext, useContext } from 'react';
 import type { AuthSession, CustomerProfile, UserRole, WorkerProfile } from '../types';
 
-export type ProfilePhoneOtpFlow = 'phone_change' | 'sms';
+export type PortalRole = 'customer' | 'worker';
+
+/** What the OTP is for — a code issued for one purpose can never be used for another. */
+export type OtpPurpose = 'register' | 'login' | 'verify_mobile' | 'reset_password';
+
+/** Active mobile-OTP setup reported by the API (`GET /api/auth/providers`). */
+export interface OtpConfig {
+  loaded: boolean;
+  enabled: boolean;
+  /** twilio_verify | fast2sms | dev | supabase | none */
+  provider: string;
+  handledBy: 'backend' | 'supabase' | 'none';
+  label: string;
+  otpLength: number;
+  resendCooldownSeconds: number;
+  devMode: boolean;
+}
+
+export interface OtpRequestInput {
+  purpose: OtpPurpose;
+  phone: string;
+  /** Required for register / login / reset_password; taken from the session for verify_mobile */
+  role?: PortalRole;
+  /** Optional on register — checked for duplicates before the SMS is sent */
+  email?: string;
+}
+
+export interface OtpSendResult {
+  /** Only in local development mode (no SMS is sent) */
+  devOtp: string | null;
+  resendAfterSeconds: number;
+  otpLength: number;
+}
 
 export interface VerifiedRegistrationInput {
-  role: 'customer' | 'worker';
+  role: PortalRole;
   full_name: string;
-  email: string;
-  password: string;
   phone: string;
   otp: string;
-  otpLength?: number;
+  /** Email & password are optional: phone-only sign-up uses OTP to sign in */
+  email?: string;
+  password?: string;
   city_area?: string;
   primary_service_slug?: string;
   custom_profession?: string;
@@ -19,48 +51,30 @@ export interface VerifiedRegistrationInput {
 export interface AuthContextValue {
   session: AuthSession | null;
   loading: boolean;
+  otpConfig: OtpConfig;
   loginWithEmail: (role: UserRole, email: string, password: string) => Promise<void>;
-  checkRegistrationAvailability: (
-    role: 'customer' | 'worker',
-    email: string,
-    phone: string
-  ) => Promise<void>;
+  /** Send an OTP SMS (or a dev-mode code) for the given purpose */
+  requestOtp: (input: OtpRequestInput) => Promise<OtpSendResult>;
+  /** Create an account after the sign-up OTP is verified */
   completeVerifiedRegistration: (input: VerifiedRegistrationInput) => Promise<AuthSession>;
-  sendPhoneOtp: (phone: string) => Promise<void>;
-  verifyPhoneOtp: (
-    role: 'customer' | 'worker',
+  /** Passwordless sign-in with a login OTP */
+  loginWithPhoneOtp: (role: PortalRole, phone: string, otp: string) => Promise<AuthSession>;
+  /** Verify or change the signed-in user's mobile number */
+  verifyMobileOtp: (
     phone: string,
     otp: string,
-    options?: {
-      otpLength?: number;
-      fullName?: string;
-      cityArea?: string;
-      primaryServiceSlug?: string;
-      customProfession?: string;
-    }
-  ) => Promise<AuthSession>;
-  sendProfilePhoneOtp: (phone: string) => Promise<ProfilePhoneOtpFlow>;
-  verifyProfilePhoneOtp: (
-    phone: string,
-    otp: string,
-    flow: ProfilePhoneOtpFlow,
-    options?: { otpLength?: number; fullName?: string }
+    options?: { fullName?: string }
   ) => Promise<CustomerProfile | WorkerProfile>;
-  loginWithGoogle: (role: 'customer' | 'worker') => Promise<void>;
-  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
-  sendPasswordResetEmail: (role: 'customer' | 'worker', email: string) => Promise<void>;
-  sendPasswordResetPhoneOtp: (phone: string) => Promise<void>;
   resetPasswordWithPhoneOtp: (
-    role: 'customer' | 'worker',
+    role: PortalRole,
     phone: string,
     otp: string,
-    newPassword: string,
-    otpLength?: number
-  ) => Promise<void>;
-  completeSupabasePasswordReset: (
-    role: 'customer' | 'worker',
     newPassword: string
   ) => Promise<void>;
+  loginWithGoogle: (role: PortalRole) => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  sendPasswordResetEmail: (role: PortalRole, email: string) => Promise<void>;
+  completeSupabasePasswordReset: (role: PortalRole, newPassword: string) => Promise<void>;
   refreshProfile: () => Promise<void>;
   updateLocalUser: (user: CustomerProfile | WorkerProfile) => void;
   logout: () => Promise<void>;

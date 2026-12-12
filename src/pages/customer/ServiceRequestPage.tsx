@@ -4,7 +4,13 @@ import { LocateFixed, Search } from 'lucide-react';
 import { apiRequest, ApiError } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
-import type { Booking, CustomerProfile, ServiceCategory, WorkerProfile } from '../../types';
+import type {
+  Booking,
+  BookingDispatchResult,
+  CustomerProfile,
+  ServiceCategory,
+  WorkerProfile,
+} from '../../types';
 import { LeafletMap } from '../../components/LeafletMap';
 
 export const ServiceRequestPage: React.FC = () => {
@@ -19,6 +25,7 @@ export const ServiceRequestPage: React.FC = () => {
 
   const [services, setServices] = useState<ServiceCategory[]>([]);
   const [availableWorkers, setAvailableWorkers] = useState<WorkerProfile[]>([]);
+  const [loadedDiscoverKey, setLoadedDiscoverKey] = useState<string | null>(null);
   const [selectedWorker, setSelectedWorker] = useState<WorkerProfile | null>(null);
   const [serviceSlug, setServiceSlug] = useState(
     initialService && initialService !== 'all' ? initialService : 'ac'
@@ -77,15 +84,30 @@ export const ServiceRequestPage: React.FC = () => {
   }, [initialWorkerId]);
 
   useEffect(() => {
-    const qs = new URLSearchParams({ service: serviceSlug });
-    if (customer?.latitude != null && customer?.longitude != null) {
-      qs.set('lat', String(coords[0]));
-      qs.set('lng', String(coords[1]));
-    }
+    // Always search around the pinned location — it is exactly what the request is sent with,
+    // so this list matches the workers who will actually be notified.
+    let active = true;
+    const key = `${serviceSlug}|${coords[0]}|${coords[1]}`;
+    const qs = new URLSearchParams({
+      service: serviceSlug,
+      lat: String(coords[0]),
+      lng: String(coords[1]),
+    });
     apiRequest<{ workers: WorkerProfile[] }>(`/workers/discover?${qs}`)
-      .then((res) => setAvailableWorkers(res.workers))
-      .catch(() => setAvailableWorkers([]));
-  }, [serviceSlug, coords, customer?.latitude, customer?.longitude]);
+      .then((res) => {
+        if (active) setAvailableWorkers(res.workers);
+      })
+      .catch(() => {
+        if (active) setAvailableWorkers([]);
+      })
+      .finally(() => {
+        if (active) setLoadedDiscoverKey(key);
+      });
+    return () => {
+      active = false;
+    };
+  }, [serviceSlug, coords]);
+  const workersLoaded = loadedDiscoverKey === `${serviceSlug}|${coords[0]}|${coords[1]}`;
 
   function handleUseGps() {
     if (!navigator.geolocation) {
@@ -131,7 +153,7 @@ export const ServiceRequestPage: React.FC = () => {
 
     setSearchingStage(1);
     try {
-      const bookingPromise = apiRequest<{ booking: Booking }>('/bookings', {
+      const bookingPromise = apiRequest<{ booking: Booking; dispatch?: BookingDispatchResult }>('/bookings', {
         method: 'POST',
         body: JSON.stringify({
           service_slug: serviceSlug,
@@ -155,7 +177,17 @@ export const ServiceRequestPage: React.FC = () => {
       await new Promise((r) => setTimeout(r, 500));
 
       sessionStorage.removeItem('gocoolie_draft_request');
-      toast('Service request submitted!', 'success');
+      const notified = res.dispatch?.notified_workers ?? 0;
+      if (res.dispatch?.mode === 'direct') {
+        toast(`Request sent to ${selectedWorker?.full_name || 'your chosen worker'}!`, 'success');
+      } else if (notified > 0) {
+        toast(`Request sent to ${notified} nearby worker${notified > 1 ? 's' : ''}!`, 'success');
+      } else {
+        toast(
+          'Request is live. No workers are online near you right now — it stays open and workers who come online nearby will see it.',
+          'warning'
+        );
+      }
       navigate(`/customer/bookings/${res.booking.id}`);
     } catch (err) {
       setSearchingStage(0);
@@ -449,6 +481,23 @@ export const ServiceRequestPage: React.FC = () => {
               onChange={(e) => setNotes(e.target.value)}
             />
           </div>
+
+          {!selectedWorker && workersLoaded && (
+            <div
+              role="status"
+              className={`p-2.5 rounded-md border text-xs ${
+                availableWorkers.length > 0
+                  ? 'bg-sage-light border-sage text-sage-d font-semibold'
+                  : 'bg-gold-light border-gold-medium text-walnut'
+              }`}
+            >
+              {availableWorkers.length > 0
+                ? `✓ ${availableWorkers.length} verified ${activeServiceObj?.name || ''} worker${
+                    availableWorkers.length > 1 ? 's are' : ' is'
+                  } online near this pin and will be notified instantly.`
+                : `No verified ${activeServiceObj?.name || ''} workers are online near this pin right now. You can still submit — your request stays open and nearby workers will see it as soon as they come online. Make sure the map pin is at your address.`}
+            </div>
+          )}
 
           <button
             type="submit"

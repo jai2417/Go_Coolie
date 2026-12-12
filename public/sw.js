@@ -101,6 +101,15 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = event.notification?.data?.url || '/';
-  event.waitUntil(self.clients.openWindow(targetUrl));
+  const targetUrl = new URL(event.notification?.data?.url || '/', self.location.origin).href;
+  // Reuse an open Go Coolie tab (e.g. the worker dashboard) instead of opening duplicates
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+      const existing = windows.find((w) => w.url.startsWith(self.location.origin) && 'focus' in w);
+      if (existing) {
+        return existing.focus().then((w) => (w && 'navigate' in w ? w.navigate(targetUrl) : w));
+      }
+      return self.clients.openWindow(targetUrl);
+    })
+  );
 });

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { AuthSession, CustomerProfile, UserRole, WorkerProfile } from '../types';
 import { apiRequest } from '../services/api';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
@@ -16,13 +16,62 @@ import {
 } from '../lib/phone';
 import {
   AuthContext,
-  type ProfilePhoneOtpFlow,
+  type OtpConfig,
+  type OtpRequestInput,
+  type OtpSendResult,
+  type PortalRole,
   type VerifiedRegistrationInput,
 } from '../hooks/useAuth';
+
+interface ProvidersResponse {
+  phone_otp_enabled?: boolean;
+  phone_otp_provider?: string;
+  phone_otp_handled_by?: 'backend' | 'supabase' | 'none';
+  phone_otp_label?: string;
+  otp_length?: number;
+  otp_resend_cooldown_seconds?: number;
+  otp_dev_mode?: boolean;
+}
+
+interface OtpSendResponse {
+  otp_length: number;
+  resend_after_seconds: number;
+  dev_otp?: string;
+}
+
+const DEFAULT_OTP_CONFIG: OtpConfig = {
+  loaded: false,
+  enabled: false,
+  provider: 'none',
+  handledBy: 'none',
+  label: 'SMS OTP',
+  otpLength: 6,
+  resendCooldownSeconds: 30,
+  devMode: false,
+};
+
+function cleanPhoneOrThrow(phone: string): string {
+  const e164 = toE164IndianPhone(phone);
+  if (!e164) {
+    throw new Error('Please enter a valid 10-digit Indian mobile number starting with 6-9.');
+  }
+  return normalizeIndianPhoneDigits(phone);
+}
+
+function sameUser(a: unknown, b: unknown): boolean {
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [loading, setLoading] = useState(true);
+  const [otpConfig, setOtpConfig] = useState<OtpConfig>(DEFAULT_OTP_CONFIG);
+  // Legacy Supabase profile verification uses either `phone_change` (signed-in Supabase user) or `sms`
+  const supabaseProfileFlowRef = useRef<'sms' | 'phone_change'>('sms');
 
   const persistSession = useCallback((next: AuthSession | null) => {
     setSession(next);
@@ -48,6 +97,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       persistSession(null);
     }
   }, [persistSession]);
+
+  // Discover which mobile OTP provider the API is using
+  useEffect(() => {
+    let active = true;
+    apiRequest<ProvidersResponse>('/auth/providers')
+      .then((res) => {
+        if (!active) return;
+        const handledBy = res.phone_otp_handled_by || (res.phone_otp_enabled ? 'supabase' : 'none');
+        // The Supabase flow runs in the browser, so it also needs the VITE_SUPABASE_* variables
+        const usable =
+          Boolean(res.phone_otp_enabled) && (handledBy !== 'supabase' || isSupabaseConfigured);
+        setOtpConfig({
+          loaded: true,
+          enabled: usable,
+          provider: res.phone_otp_provider || 'none',
+          handledBy,
+          label: res.phone_otp_label || 'SMS OTP',
+          otpLength: Number(res.otp_length) || 6,
+          resendCooldownSeconds: Number(res.otp_resend_cooldown_seconds ?? 30),
+          devMode: Boolean(res.otp_dev_mode),
+        });
+      })
+      .catch(() => {
+        if (active) setOtpConfig({ ...DEFAULT_OTP_CONFIG, loaded: true });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -126,237 +204,272 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [persistSession]
   );
 
-  const checkRegistrationAvailability = useCallback(
-    async (role: 'customer' | 'worker', email: string, phone: string) => {
-      await apiRequest<{ available: boolean; phone: string }>('/auth/check-registration', {
-        method: 'POST',
-        body: JSON.stringify({ role, email, phone }),
-      });
+  // ---------------------------------------------------------------------------
+  // Legacy Supabase Auth phone OTP (used only when the API reports provider "supabase")
+  // ---------------------------------------------------------------------------
+
+  const supabaseVerifySms = useCallback(async (phone: string, otp: string, type: 'sms' | 'phone_change') => {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Supabase Auth is not configured for Phone OTP.');
+    }
+    const { data, error } = await supabase.auth.verifyOtp({
+      phone: toE164IndianPhone(phone) || '',
+      token: otp,
+      type,
+    });
+    if (error) throw new Error(mapSupabasePhoneError(error));
+    const accessToken = data.session?.access_token;
+    if (!accessToken || !data.user) {
+      throw new Error('Phone verification could not establish a session. Please request a new OTP.');
+    }
+    return accessToken;
+  }, []);
+
+  const supabaseRequestOtp = useCallback(
+    async ({ purpose, phone, role, email }: OtpRequestInput): Promise<void> => {
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error('Supabase Auth is not configured for Phone OTP.');
+      }
+      const e164 = toE164IndianPhone(phone) || '';
+      if (purpose === 'register' && email && role) {
+        await apiRequest('/auth/check-registration', {
+          method: 'POST',
+          body: JSON.stringify({ role, email, phone: normalizeIndianPhoneDigits(phone) }),
+        });
+      }
+      if (purpose === 'verify_mobile') {
+        const { data } = await supabase.auth.getSession();
+        if (data.session?.access_token) {
+          const { error } = await supabase.auth.updateUser({ phone: e164 });
+          if (error) throw new Error(mapSupabasePhoneError(error));
+          supabaseProfileFlowRef.current = 'phone_change';
+          return;
+        }
+        supabaseProfileFlowRef.current = 'sms';
+      }
+      const { error } = await supabase.auth.signInWithOtp({ phone: e164 });
+      if (error) throw new Error(mapSupabasePhoneError(error));
     },
     []
   );
 
-  const sendPhoneOtp = useCallback(async (phone: string) => {
-    if (!isSupabaseConfigured || !supabase) {
-      throw new Error('Supabase Auth is not configured for Phone OTP.');
+  // ---------------------------------------------------------------------------
+  // Mobile OTP (backend providers: Twilio Verify, Fast2SMS, dev mode)
+  // ---------------------------------------------------------------------------
+
+  const assertOtpReady = useCallback(() => {
+    if (!otpConfig.enabled) {
+      throw new Error(
+        otpConfig.loaded
+          ? 'Mobile OTP verification is not configured on this server yet.'
+          : 'Still connecting to the server. Please try again in a moment.'
+      );
     }
-    const e164Phone = toE164IndianPhone(phone);
-    if (!e164Phone) {
-      throw new Error('Please enter a valid 10-digit Indian mobile number (+91).');
-    }
+  }, [otpConfig.enabled, otpConfig.loaded]);
 
-    const { error } = await supabase.auth.signInWithOtp({
-      phone: e164Phone,
-    });
-    if (error) {
-      throw new Error(mapSupabasePhoneError(error));
-    }
-  }, []);
+  const requestOtp = useCallback(
+    async (input: OtpRequestInput): Promise<OtpSendResult> => {
+      assertOtpReady();
+      const phone = cleanPhoneOrThrow(input.phone);
 
-  const verifyPhoneOtp = useCallback(
-    async (
-      role: 'customer' | 'worker',
-      phone: string,
-      otp: string,
-      options?: {
-        otpLength?: number;
-        fullName?: string;
-        cityArea?: string;
-        primaryServiceSlug?: string;
-        customProfession?: string;
-      }
-    ): Promise<AuthSession> => {
-      if (!isSupabaseConfigured || !supabase) {
-        throw new Error('Supabase Auth is not configured for Phone OTP.');
-      }
-      const e164Phone = toE164IndianPhone(phone);
-      if (!e164Phone) {
-        throw new Error('Please enter a valid 10-digit Indian mobile number (+91).');
-      }
-      const cleanOtp = String(otp || '').trim();
-      if (!isValidOtpCode(cleanOtp, options?.otpLength)) {
-        throw new Error(`Please enter the ${options?.otpLength || 6}-digit OTP code.`);
+      if (otpConfig.handledBy === 'supabase') {
+        await supabaseRequestOtp({ ...input, phone });
+        return { devOtp: null, resendAfterSeconds: 60, otpLength: otpConfig.otpLength };
       }
 
-      const { data, error } = await supabase.auth.verifyOtp({
-        phone: e164Phone,
-        token: cleanOtp,
-        type: 'sms',
-      });
-      if (error) {
-        throw new Error(mapSupabasePhoneError(error));
-      }
-      const accessToken = data.session?.access_token;
-      if (!accessToken || !data.user) {
-        throw new Error('Phone verification could not establish a session. Please try again.');
-      }
-
-      const synced = await apiRequest<AuthSession>('/auth/supabase-sync', {
+      const res = await apiRequest<OtpSendResponse>('/otp/send', {
         method: 'POST',
         body: JSON.stringify({
-          access_token: accessToken,
-          role,
-          full_name: options?.fullName?.trim() || undefined,
-          city_area: options?.cityArea?.trim() || undefined,
-          primary_service_slug: options?.primaryServiceSlug?.trim() || undefined,
-          custom_profession: options?.customProfession?.trim() || undefined,
+          purpose: input.purpose,
+          role: input.role,
+          phone,
+          email: input.email?.trim().toLowerCase() || undefined,
         }),
       });
-      const syncedUser = synced.user as CustomerProfile | WorkerProfile;
-      if (!syncedUser?.id || !syncedUser?.mobile_verified || !syncedUser?.phone) {
-        throw new Error(
-          'Profile persistence or verified mobile confirmation failed. Please retry verification.'
-        );
-      }
-      persistSession(synced);
-      return synced;
+      return {
+        devOtp: res.dev_otp || null,
+        resendAfterSeconds: Number(res.resend_after_seconds ?? otpConfig.resendCooldownSeconds),
+        otpLength: Number(res.otp_length) || otpConfig.otpLength,
+      };
     },
-    [persistSession]
+    [assertOtpReady, otpConfig.handledBy, otpConfig.otpLength, otpConfig.resendCooldownSeconds, supabaseRequestOtp]
+  );
+
+  const assertOtpCode = useCallback(
+    (otp: string) => {
+      const clean = String(otp || '').trim();
+      if (!isValidOtpCode(clean, otpConfig.otpLength)) {
+        throw new Error(`Please enter the ${otpConfig.otpLength}-digit OTP sent to your mobile.`);
+      }
+      return clean;
+    },
+    [otpConfig.otpLength]
   );
 
   const completeVerifiedRegistration = useCallback(
     async (input: VerifiedRegistrationInput): Promise<AuthSession> => {
-      if (!isSupabaseConfigured || !supabase) {
-        throw new Error('Supabase Auth is not configured for mandatory Phone OTP verification.');
-      }
-      const e164Phone = toE164IndianPhone(input.phone);
-      if (!e164Phone) {
-        throw new Error('Please enter a valid 10-digit Indian mobile number (+91).');
-      }
-      const cleanOtp = String(input.otp || '').trim();
-      if (!isValidOtpCode(cleanOtp, input.otpLength)) {
-        throw new Error(`Please enter the ${input.otpLength || 6}-digit OTP code.`);
+      assertOtpReady();
+      const phone = cleanPhoneOrThrow(input.phone);
+      const otp = assertOtpCode(input.otp);
+      const profileFields = {
+        city_area: input.city_area?.trim() || undefined,
+        primary_service_slug: input.primary_service_slug?.trim() || undefined,
+        custom_profession: input.custom_profession?.trim() || undefined,
+      };
+
+      let created: AuthSession;
+      if (otpConfig.handledBy === 'supabase') {
+        const accessToken = await supabaseVerifySms(phone, otp, 'sms');
+        created = input.email
+          ? await apiRequest<AuthSession>('/auth/register-verified', {
+              method: 'POST',
+              body: JSON.stringify({
+                access_token: accessToken,
+                role: input.role,
+                full_name: input.full_name.trim(),
+                email: input.email.trim().toLowerCase(),
+                password: input.password,
+                ...profileFields,
+              }),
+            })
+          : await apiRequest<AuthSession>('/auth/supabase-sync', {
+              method: 'POST',
+              body: JSON.stringify({
+                access_token: accessToken,
+                role: input.role,
+                full_name: input.full_name.trim(),
+                ...profileFields,
+              }),
+            });
+        await supabase?.auth
+          .updateUser({ data: { full_name: input.full_name.trim() } })
+          .catch(() => undefined);
+      } else {
+        created = await apiRequest<AuthSession>('/otp/register', {
+          method: 'POST',
+          body: JSON.stringify({
+            role: input.role,
+            phone,
+            otp,
+            full_name: input.full_name.trim(),
+            email: input.email?.trim().toLowerCase() || undefined,
+            password: input.password || undefined,
+            ...profileFields,
+          }),
+        });
       }
 
-      const { data, error } = await supabase.auth.verifyOtp({
-        phone: e164Phone,
-        token: cleanOtp,
-        type: 'sms',
-      });
-      if (error) {
-        throw new Error(mapSupabasePhoneError(error));
+      const user = created.user as CustomerProfile | WorkerProfile;
+      if (!user?.id || !user?.mobile_verified || !user?.phone) {
+        throw new Error('Account could not be confirmed with a verified mobile number. Please retry.');
       }
-      const accessToken = data.session?.access_token;
-      if (!accessToken || !data.user) {
-        throw new Error('Supabase did not confirm OTP verification. Please request a fresh OTP.');
-      }
-
-      const created = await apiRequest<AuthSession>('/auth/register-verified', {
-        method: 'POST',
-        body: JSON.stringify({
-          access_token: accessToken,
-          role: input.role,
-          full_name: input.full_name.trim(),
-          email: input.email.trim().toLowerCase(),
-          password: input.password,
-          city_area: input.city_area?.trim() || undefined,
-          primary_service_slug: input.primary_service_slug?.trim() || undefined,
-          custom_profession: input.custom_profession?.trim() || undefined,
-        }),
-      });
-
-      const createdUser = created.user as CustomerProfile | WorkerProfile;
-      if (!createdUser?.id || !createdUser?.mobile_verified || !createdUser?.phone) {
-        throw new Error('Account persistence did not confirm verified mobile state.');
-      }
-
-      // Synchronize full_name metadata onto Supabase Phone Auth user without creating duplicates
-      await supabase.auth
-        .updateUser({ data: { full_name: input.full_name.trim() } })
-        .catch(() => undefined);
-
       persistSession(created);
       return created;
     },
-    [persistSession]
+    [assertOtpCode, assertOtpReady, otpConfig.handledBy, persistSession, supabaseVerifySms]
   );
 
-  const sendProfilePhoneOtp = useCallback(async (phone: string): Promise<ProfilePhoneOtpFlow> => {
-    if (!isSupabaseConfigured || !supabase) {
-      throw new Error('Supabase Auth is not configured for Phone OTP.');
-    }
-    const e164Phone = toE164IndianPhone(phone);
-    if (!e164Phone) {
-      throw new Error('Please enter a valid 10-digit Indian mobile number starting with 6-9.');
-    }
+  const loginWithPhoneOtp = useCallback(
+    async (role: PortalRole, phone: string, otp: string): Promise<AuthSession> => {
+      assertOtpReady();
+      const cleanPhone = cleanPhoneOrThrow(phone);
+      const cleanOtp = assertOtpCode(otp);
 
-    const { data: sessionData } = await supabase.auth.getSession();
-    if (sessionData.session?.access_token) {
-      const { error } = await supabase.auth.updateUser({ phone: e164Phone });
-      if (error) {
-        throw new Error(mapSupabasePhoneError(error));
+      let synced: AuthSession;
+      if (otpConfig.handledBy === 'supabase') {
+        const accessToken = await supabaseVerifySms(cleanPhone, cleanOtp, 'sms');
+        synced = await apiRequest<AuthSession>('/auth/supabase-sync', {
+          method: 'POST',
+          body: JSON.stringify({ access_token: accessToken, role }),
+        });
+      } else {
+        synced = await apiRequest<AuthSession>('/otp/login', {
+          method: 'POST',
+          body: JSON.stringify({ role, phone: cleanPhone, otp: cleanOtp }),
+        });
       }
-      return 'phone_change';
-    }
+      persistSession(synced);
+      return synced;
+    },
+    [assertOtpCode, assertOtpReady, otpConfig.handledBy, persistSession, supabaseVerifySms]
+  );
 
-    const { error } = await supabase.auth.signInWithOtp({ phone: e164Phone });
-    if (error) {
-      throw new Error(mapSupabasePhoneError(error));
-    }
-    return 'sms';
-  }, []);
-
-  const verifyProfilePhoneOtp = useCallback(
+  const verifyMobileOtp = useCallback(
     async (
       phone: string,
       otp: string,
-      flow: ProfilePhoneOtpFlow,
-      options?: { otpLength?: number; fullName?: string }
+      options?: { fullName?: string }
     ): Promise<CustomerProfile | WorkerProfile> => {
-      if (!isSupabaseConfigured || !supabase) {
-        throw new Error('Supabase Auth is not configured for Phone OTP.');
-      }
-      const e164Phone = toE164IndianPhone(phone);
-      const cleanDigits = normalizeIndianPhoneDigits(phone);
-      if (!e164Phone) {
-        throw new Error('Please enter a valid 10-digit Indian mobile number (+91).');
-      }
-      const cleanOtp = String(otp || '').trim();
-      if (!isValidOtpCode(cleanOtp, options?.otpLength)) {
-        throw new Error(`Please enter the ${options?.otpLength || 6}-digit OTP sent to your phone.`);
-      }
+      assertOtpReady();
+      const cleanPhone = cleanPhoneOrThrow(phone);
+      const cleanOtp = assertOtpCode(otp);
+      const body: Record<string, string | undefined> = {
+        phone: cleanPhone,
+        full_name: options?.fullName?.trim() || undefined,
+      };
 
-      const { data, error } = await supabase.auth.verifyOtp({
-        phone: e164Phone,
-        token: cleanOtp,
-        type: flow,
-      });
-      if (error) {
-        throw new Error(mapSupabasePhoneError(error));
-      }
-      const accessToken = data.session?.access_token;
-      if (!accessToken || !data.user) {
-        throw new Error('Supabase did not confirm an active verification session. Please retry.');
-      }
-
-      try {
-        const res = await apiRequest<{
-          ok: boolean;
-          user: CustomerProfile | WorkerProfile;
-        }>('/auth/verify-supabase-phone', {
+      let res: { user: CustomerProfile | WorkerProfile };
+      if (otpConfig.handledBy === 'supabase') {
+        const flow = supabaseProfileFlowRef.current;
+        const accessToken = await supabaseVerifySms(cleanPhone, cleanOtp, flow);
+        try {
+          res = await apiRequest('/auth/verify-supabase-phone', {
+            method: 'POST',
+            body: JSON.stringify({ ...body, access_token: accessToken }),
+          });
+        } catch (err) {
+          if (flow === 'sms') await supabase?.auth.signOut().catch(() => undefined);
+          throw err;
+        }
+      } else {
+        res = await apiRequest('/otp/verify-mobile', {
           method: 'POST',
-          body: JSON.stringify({
-            access_token: accessToken,
-            phone: cleanDigits,
-            full_name: options?.fullName?.trim() || undefined,
-          }),
+          body: JSON.stringify({ ...body, otp: cleanOtp }),
         });
-        if (!res.user?.id || !res.user?.mobile_verified || !res.user?.phone) {
-          throw new Error('Database persistence did not confirm verified phone number.');
-        }
-        setSession((prev) => (prev ? { ...prev, user: res.user } : prev));
-        return res.user;
-      } catch (err) {
-        if (flow === 'sms') {
-          await supabase.auth.signOut().catch(() => undefined);
-        }
-        throw err;
       }
+
+      if (!res.user?.id || !res.user?.mobile_verified || !res.user?.phone) {
+        throw new Error('The server did not confirm your verified mobile number. Please retry.');
+      }
+      setSession((prev) => (prev ? { ...prev, user: res.user } : prev));
+      return res.user;
     },
-    []
+    [assertOtpCode, assertOtpReady, otpConfig.handledBy, supabaseVerifySms]
   );
 
-  const loginWithGoogle = useCallback(async (role: 'customer' | 'worker') => {
+  const resetPasswordWithPhoneOtp = useCallback(
+    async (role: PortalRole, phone: string, otp: string, newPassword: string) => {
+      assertOtpReady();
+      const cleanPhone = cleanPhoneOrThrow(phone);
+      const cleanOtp = assertOtpCode(otp);
+
+      if (otpConfig.handledBy === 'supabase') {
+        const accessToken = await supabaseVerifySms(cleanPhone, cleanOtp, 'sms');
+        try {
+          await apiRequest('/auth/forgot-password/supabase-phone-reset', {
+            method: 'POST',
+            body: JSON.stringify({
+              role,
+              phone: cleanPhone,
+              access_token: accessToken,
+              new_password: newPassword,
+            }),
+          });
+        } finally {
+          await supabase?.auth.signOut().catch(() => undefined);
+        }
+        return;
+      }
+
+      await apiRequest('/otp/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({ role, phone: cleanPhone, otp: cleanOtp, new_password: newPassword }),
+      });
+    },
+    [assertOtpCode, assertOtpReady, otpConfig.handledBy, supabaseVerifySms]
+  );
+
+  const loginWithGoogle = useCallback(async (role: PortalRole) => {
     if (!isSupabaseConfigured || !supabase) {
       throw new Error(
         'Supabase Google OAuth is not configured yet. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env.'
@@ -396,88 +509,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [session?.role]
   );
 
-  const sendPasswordResetEmail = useCallback(
-    async (role: 'customer' | 'worker', email: string) => {
-      if (!isSupabaseConfigured || !supabase) {
-        throw new Error(
-          'Email password recovery requires Supabase Auth configuration. Please use Mobile OTP recovery instead.'
-        );
-      }
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/reset-password?role=${role}`,
-      });
-      if (error) throw new Error(error.message);
-    },
-    []
-  );
-
-  const sendPasswordResetPhoneOtp = useCallback(async (phone: string) => {
+  const sendPasswordResetEmail = useCallback(async (role: PortalRole, email: string) => {
     if (!isSupabaseConfigured || !supabase) {
-      throw new Error('Supabase Auth is not configured for Mobile OTP password reset.');
+      throw new Error(
+        'Email password recovery requires Supabase Auth configuration. Please use Mobile OTP recovery instead.'
+      );
     }
-    const e164Phone = toE164IndianPhone(phone);
-    if (!e164Phone) {
-      throw new Error('Please enter a valid 10-digit Indian mobile number starting with 6-9.');
-    }
-    const { error } = await supabase.auth.signInWithOtp({ phone: e164Phone });
-    if (error) {
-      throw new Error(mapSupabasePhoneError(error));
-    }
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/reset-password?role=${role}`,
+    });
+    if (error) throw new Error(error.message);
   }, []);
 
-  const resetPasswordWithPhoneOtp = useCallback(
-    async (
-      role: 'customer' | 'worker',
-      phone: string,
-      otp: string,
-      newPassword: string,
-      otpLength?: number
-    ) => {
-      if (!isSupabaseConfigured || !supabase) {
-        throw new Error('Supabase Auth is not configured for Mobile OTP password reset.');
-      }
-      const e164Phone = toE164IndianPhone(phone);
-      const cleanDigits = normalizeIndianPhoneDigits(phone);
-      if (!e164Phone) {
-        throw new Error('Please enter a valid 10-digit Indian mobile number.');
-      }
-      const cleanOtp = String(otp || '').trim();
-      if (!isValidOtpCode(cleanOtp, otpLength)) {
-        throw new Error(`Please enter the ${otpLength || 6}-digit OTP.`);
-      }
-
-      const { data, error } = await supabase.auth.verifyOtp({
-        phone: e164Phone,
-        token: cleanOtp,
-        type: 'sms',
-      });
-      if (error) {
-        throw new Error(mapSupabasePhoneError(error));
-      }
-      const accessToken = data.session?.access_token;
-      if (!accessToken) {
-        throw new Error('Phone verification could not be confirmed. Please retry.');
-      }
-
-      try {
-        await apiRequest<{ ok: boolean }>('/auth/forgot-password/supabase-phone-reset', {
-          method: 'POST',
-          body: JSON.stringify({
-            role,
-            phone: cleanDigits,
-            access_token: accessToken,
-            new_password: newPassword,
-          }),
-        });
-      } finally {
-        await supabase.auth.signOut().catch(() => undefined);
-      }
-    },
-    []
-  );
-
   const completeSupabasePasswordReset = useCallback(
-    async (role: 'customer' | 'worker', newPassword: string) => {
+    async (role: PortalRole, newPassword: string) => {
       if (!isSupabaseConfigured || !supabase) {
         throw new Error('Supabase Auth is not configured.');
       }
@@ -502,7 +547,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const updateLocalUser = useCallback((user: CustomerProfile | WorkerProfile) => {
-    setSession((prev) => (prev ? { ...prev, user } : prev));
+    // Pages refresh the profile on a timer — skip identical updates so the whole app
+    // (and the notification poller) is not re-rendered every few seconds for nothing.
+    setSession((prev) => {
+      if (!prev) return prev;
+      const merged = { ...prev.user, ...user };
+      return sameUser(prev.user, merged) ? prev : { ...prev, user: merged };
+    });
   }, []);
 
   const logout = useCallback(async () => {
@@ -518,18 +569,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         session,
         loading,
+        otpConfig,
         loginWithEmail,
-        checkRegistrationAvailability,
+        requestOtp,
         completeVerifiedRegistration,
-        sendPhoneOtp,
-        verifyPhoneOtp,
-        sendProfilePhoneOtp,
-        verifyProfilePhoneOtp,
+        loginWithPhoneOtp,
+        verifyMobileOtp,
+        resetPasswordWithPhoneOtp,
         loginWithGoogle,
         changePassword,
         sendPasswordResetEmail,
-        sendPasswordResetPhoneOtp,
-        resetPasswordWithPhoneOtp,
         completeSupabasePasswordReset,
         refreshProfile,
         updateLocalUser,

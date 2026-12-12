@@ -1,16 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, KeyRound, Loader2, ShieldAlert } from 'lucide-react';
-import { useAuth } from '../hooks/useAuth';
+import { ArrowLeft, FlaskConical, KeyRound, Loader2, ShieldAlert } from 'lucide-react';
+import { useAuth, type OtpPurpose } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import { isSupabaseConfigured } from '../lib/supabase';
 import {
-  getConfiguredOtpLength,
   isValidIndianMobile,
   isValidOtpCode,
   normalizeIndianPhoneDigits,
 } from '../lib/phone';
-import { apiRequest } from '../services/api';
+import { ApiError } from '../services/api';
 import { AuthLoadingOverlay } from '../components/AuthLoadingOverlay';
 import { PasswordInput } from '../components/PasswordInput';
 import { OtpVerificationCard } from '../components/OtpVerificationCard';
@@ -42,14 +41,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
   const {
     session,
     loading: authLoading,
+    otpConfig,
     loginWithEmail,
-    checkRegistrationAvailability,
+    requestOtp,
     completeVerifiedRegistration,
-    sendPhoneOtp,
-    verifyPhoneOtp,
+    loginWithPhoneOtp,
     loginWithGoogle,
     sendPasswordResetEmail,
-    sendPasswordResetPhoneOtp,
     resetPasswordWithPhoneOtp,
   } = useAuth();
   const { toast } = useToast();
@@ -67,7 +65,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
   // Mandatory OTP stage (shared by Phone OTP login/register and Email+Mobile register)
   const [otpFlowMode, setOtpFlowMode] = useState<'phone_auth' | 'email_register' | null>(null);
   const [phone, setPhone] = useState('');
-  const [otpLength, setOtpLength] = useState<number>(() => getConfiguredOtpLength());
+  const otpLength = otpConfig.otpLength;
+  const phoneOtpEnabled = otpConfig.enabled;
+  const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [resendAfter, setResendAfter] = useState(otpConfig.resendCooldownSeconds);
   const [otpError, setOtpError] = useState<string | null>(null);
   const [otpSuccess, setOtpSuccess] = useState<string | null>(null);
   const [resendingOtp, setResendingOtp] = useState(false);
@@ -83,7 +84,6 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [phoneOtpEnabled, setPhoneOtpEnabled] = useState<boolean>(isSupabaseConfigured);
 
   // Forgot password fields
   const [resetEmail, setResetEmail] = useState('');
@@ -91,26 +91,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
   const [resetPhone, setResetPhone] = useState('');
   const [resetOtpSent, setResetOtpSent] = useState(false);
   const [resetOtp, setResetOtp] = useState('');
+  const [resetDevOtp, setResetDevOtp] = useState<string | null>(null);
   const [resetOtpSeconds, setResetOtpSeconds] = useState(0);
   const [resetNewPassword, setResetNewPassword] = useState('');
   const [resetConfirmPassword, setResetConfirmPassword] = useState('');
-
-  useEffect(() => {
-    apiRequest<{
-      phone_otp_enabled: boolean;
-      supabase_configured?: boolean;
-      otp_length?: number;
-    }>('/auth/providers')
-      .then((res) => {
-        setPhoneOtpEnabled(Boolean(res.phone_otp_enabled && isSupabaseConfigured));
-        if (res.otp_length) {
-          setOtpLength(res.otp_length);
-        }
-      })
-      .catch(() => {
-        setPhoneOtpEnabled(isSupabaseConfigured);
-      });
-  }, []);
 
   const isOAuthCallback =
     typeof window !== 'undefined' &&
@@ -163,6 +147,22 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
     }
   }
 
+  /** Which OTP purpose the current screen needs */
+  function activeOtpPurpose(): OtpPurpose {
+    if (otpFlowMode === 'email_register') return 'register';
+    return emailMode === 'register' ? 'register' : 'login';
+  }
+
+  async function sendOtpFor(purpose: OtpPurpose, cleanPhone: string, withEmail?: string) {
+    const sent = await requestOtp({ purpose, role, phone: cleanPhone, email: withEmail });
+    setDevOtp(sent.devOtp);
+    setResendAfter(sent.resendAfterSeconds);
+    toast(
+      sent.devOtp ? `Dev mode: your OTP is ${sent.devOtp}` : `OTP sent by SMS to +91 ${cleanPhone}`,
+      'success'
+    );
+  }
+
   async function handleSendPhoneTabOtp(e?: React.FormEvent) {
     if (e) e.preventDefault();
     if (submitting || resendingOtp) return;
@@ -184,23 +184,40 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
       toast(msg, 'error');
       return;
     }
+    if (emailMode === 'register' && role === 'worker' && serviceSlug === 'other' && !customProfession.trim()) {
+      const msg = 'Please specify your custom profession.';
+      setFormError(msg);
+      toast(msg, 'error');
+      return;
+    }
 
-    const isResend = otpFlowMode === 'phone_auth';
-    if (isResend) setResendingOtp(true);
-    else setSubmitting(true);
-
+    setSubmitting(true);
     try {
-      await sendPhoneOtp(cleanPhone);
+      await sendOtpFor(emailMode === 'register' ? 'register' : 'login', cleanPhone);
       setOtpFlowMode('phone_auth');
-      toast(`OTP sent via SMS to +91 ${cleanPhone}`, 'success');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to send OTP via Twilio Verify.';
+      const code = err instanceof ApiError ? err.code : undefined;
+      const msg = err instanceof Error ? err.message : 'Unable to send OTP right now.';
+      if (code === 'ACCOUNT_NOT_FOUND' && emailMode === 'login') {
+        // New number: switch straight to sign-up with the number kept
+        setEmailMode('register');
+        const hint = 'No account uses this number yet — enter your name to create one.';
+        setFormError(hint);
+        toast(hint, 'info');
+        return;
+      }
+      if (code === 'PHONE_ALREADY_IN_USE' && emailMode === 'register') {
+        setEmailMode('login');
+        const hint = 'This number already has an account — sign in with OTP instead.';
+        setFormError(hint);
+        toast(hint, 'info');
+        return;
+      }
       setFormError(msg);
       setOtpError(msg);
       toast(msg, 'error');
     } finally {
       setSubmitting(false);
-      setResendingOtp(false);
     }
   }
 
@@ -227,7 +244,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
       return;
     }
 
-    // REGISTRATION WITH MOBILE NUMBER: Mandatory OTP via Supabase Auth before creating/navigating
+    // REGISTRATION WITH MOBILE NUMBER: the account is created only after the mobile OTP is verified
     const cleanPhone = normalizeIndianPhoneDigits(emailPhone);
     if (!fullName.trim()) {
       const msg = 'Full name is required.';
@@ -256,11 +273,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
 
     setSubmitting(true);
     try {
-      await checkRegistrationAvailability(role, email.trim(), cleanPhone);
-      await sendPhoneOtp(cleanPhone);
+      // The API checks that the email & number are free before spending an SMS
+      await sendOtpFor('register', cleanPhone, email.trim());
       setPhone(cleanPhone);
       setOtpFlowMode('email_register');
-      toast(`OTP sent via SMS to +91 ${cleanPhone}`, 'success');
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Unable to request OTP for registration.';
@@ -271,27 +287,32 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
     }
   }
 
-  async function handleOtpVerifySubmit(otpCode: string, activeLen: number) {
+  async function handleOtpVerifySubmit(otpCode: string) {
     if (submitting) return;
     setOtpError(null);
     setOtpSuccess(null);
     setSubmitting(true);
 
+    const workerFields =
+      role === 'worker'
+        ? {
+            city_area: cityArea.trim(),
+            primary_service_slug: serviceSlug,
+            custom_profession: serviceSlug === 'other' ? customProfession.trim() : undefined,
+          }
+        : {};
+
     try {
       if (otpFlowMode === 'email_register') {
-        const cleanPhone = normalizeIndianPhoneDigits(emailPhone || phone);
+        // Email + password + verified mobile
         const created = await completeVerifiedRegistration({
           role,
           full_name: fullName.trim(),
           email: email.trim(),
           password,
-          phone: cleanPhone,
+          phone: normalizeIndianPhoneDigits(emailPhone || phone),
           otp: otpCode,
-          otpLength: activeLen,
-          city_area: role === 'worker' ? cityArea.trim() : undefined,
-          primary_service_slug: role === 'worker' ? serviceSlug : undefined,
-          custom_profession:
-            role === 'worker' && serviceSlug === 'other' ? customProfession.trim() : undefined,
+          ...workerFields,
         });
         setOtpSuccess('Mobile verified and account saved!');
         toast('Mobile verified! Welcome to Go Coolie.', 'success');
@@ -300,17 +321,25 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
       }
 
       const cleanPhone = normalizeIndianPhoneDigits(phone);
-      const synced = await verifyPhoneOtp(role, cleanPhone, otpCode, {
-        otpLength: activeLen,
-        fullName: fullName.trim() || undefined,
-        cityArea: role === 'worker' ? cityArea.trim() : undefined,
-        primaryServiceSlug: role === 'worker' ? serviceSlug : undefined,
-        customProfession:
-          role === 'worker' && serviceSlug === 'other' ? customProfession.trim() : undefined,
-      });
+      if (emailMode === 'register') {
+        // Phone-only sign-up: the verified mobile number is the login
+        const created = await completeVerifiedRegistration({
+          role,
+          full_name: fullName.trim(),
+          phone: cleanPhone,
+          otp: otpCode,
+          ...workerFields,
+        });
+        setOtpSuccess('Mobile verified and account created!');
+        toast('Mobile verified! Welcome to Go Coolie.', 'success');
+        navigateAfterVerifiedAuth(created.user as CustomerProfile | WorkerProfile);
+        return;
+      }
+
+      const signedIn = await loginWithPhoneOtp(role, cleanPhone, otpCode);
       setOtpSuccess('Mobile verified!');
-      toast('Welcome to Go Coolie!', 'success');
-      navigateAfterVerifiedAuth(synced.user as CustomerProfile | WorkerProfile);
+      toast('Welcome back to Go Coolie!', 'success');
+      navigateAfterVerifiedAuth(signedIn.user as CustomerProfile | WorkerProfile);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'OTP verification failed';
       setOtpError(msg);
@@ -328,8 +357,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
       const targetPhone = normalizeIndianPhoneDigits(
         otpFlowMode === 'email_register' ? emailPhone || phone : phone
       );
-      await sendPhoneOtp(targetPhone);
-      toast(`New OTP sent to +91 ${targetPhone}`, 'success');
+      await sendOtpFor(activeOtpPurpose(), targetPhone);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to resend OTP';
       setOtpError(msg);
@@ -363,11 +391,15 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
     }
     setSubmitting(true);
     try {
-      await sendPasswordResetPhoneOtp(cleanPhone);
+      const sent = await requestOtp({ purpose: 'reset_password', role, phone: cleanPhone });
       setResetOtp('');
+      setResetDevOtp(sent.devOtp);
       setResetOtpSent(true);
-      setResetOtpSeconds(60);
-      toast(`OTP sent to +91 ${cleanPhone}`, 'success');
+      setResetOtpSeconds(sent.resendAfterSeconds);
+      toast(
+        sent.devOtp ? `Dev mode: your OTP is ${sent.devOtp}` : `OTP sent by SMS to +91 ${cleanPhone}`,
+        'success'
+      );
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Unable to send OTP', 'error');
     } finally {
@@ -387,7 +419,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
       await handleSendResetPhoneOtp();
       return;
     }
-    if (!isValidOtpCode(resetOtp)) {
+    if (!isValidOtpCode(resetOtp, otpLength)) {
       toast(`Please enter the ${otpLength}-digit OTP`, 'error');
       return;
     }
@@ -402,11 +434,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
 
     setSubmitting(true);
     try {
-      await resetPasswordWithPhoneOtp(role, cleanPhone, resetOtp, resetNewPassword, otpLength);
+      await resetPasswordWithPhoneOtp(role, cleanPhone, resetOtp, resetNewPassword);
       toast('Password updated! You can now sign in with your new password.', 'success');
       setForgotMode(false);
       setResetPhone('');
       setResetOtp('');
+      setResetDevOtp(null);
       setResetOtpSent(false);
       setResetNewPassword('');
       setResetConfirmPassword('');
@@ -443,19 +476,22 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
                 : 'Verify your mobile number'
             }
             subtitle={
-              otpFlowMode === 'email_register'
-                ? `Your ${role === 'worker' ? 'worker partner' : 'customer'} profile will only be created after OTP confirmation`
+              otpFlowMode === 'email_register' || emailMode === 'register'
+                ? `Your ${role === 'worker' ? 'worker partner' : 'customer'} account is created only after the OTP is confirmed`
                 : `Enter the verification code sent to sign in as ${role === 'worker' ? 'Worker Partner' : 'Customer'}`
             }
             otpLength={otpLength}
+            cooldownSeconds={resendAfter}
             submitting={submitting}
             resending={resendingOtp}
             errorMessage={otpError}
             successMessage={otpSuccess}
+            providerLabel={otpConfig.label}
+            devOtp={devOtp}
             submitLabel={
-              otpFlowMode === 'email_register'
+              otpFlowMode === 'email_register' || emailMode === 'register'
                 ? 'Verify OTP & Create Account'
-                : 'Verify OTP & Continue'
+                : 'Verify OTP & Sign In'
             }
             onVerify={handleOtpVerifySubmit}
             onResend={handleResendActiveOtp}
@@ -463,6 +499,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
               setOtpFlowMode(null);
               setOtpError(null);
               setOtpSuccess(null);
+              setDevOtp(null);
             }}
           />
         </div>
@@ -481,6 +518,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
               setResetEmailSent(false);
               setResetOtpSent(false);
               setResetOtp('');
+              setResetDevOtp(null);
             }}
             className="w-9 h-9 rounded-md bg-gold-light text-walnut inline-flex items-center justify-center mb-5"
             aria-label="Back to sign in"
@@ -594,6 +632,18 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
 
               {resetOtpSent && (
                 <>
+                  {resetDevOtp && (
+                    <div
+                      role="status"
+                      className="p-3 rounded-[12px] border border-dashed border-gold bg-gold-light/60 text-xs text-walnut flex items-center gap-2"
+                    >
+                      <FlaskConical className="w-4 h-4 shrink-0 text-gold" />
+                      <span>
+                        Development mode — no SMS was sent. Your code is{' '}
+                        <span className="font-mono-num font-bold tracking-[0.25em]">{resetDevOtp}</span>
+                      </span>
+                    </div>
+                  )}
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="block text-[11px] font-bold uppercase tracking-wider text-mid">
@@ -738,13 +788,23 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
           </div>
 
           {authTab === 'phone' ? (
-            !phoneOtpEnabled ? (
+            !otpConfig.loaded ? (
+              <div className="p-4 rounded-lg border border-border bg-parchment text-xs text-mid flex items-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin" /> Connecting to Go Coolie...
+              </div>
+            ) : !phoneOtpEnabled ? (
               <div className="p-4 rounded-lg border border-terra/30 bg-terra-light text-xs text-terra space-y-2">
-                <div className="font-bold">Supabase Phone OTP is currently unavailable</div>
+                <div className="font-bold">Mobile OTP is currently unavailable</div>
                 <p>
-                  Supabase Auth / Twilio Verify credentials are not configured on this environment.
-                  Phone verification cannot be skipped for new accounts.
+                  SMS verification is not configured on this server yet, and every new account must
+                  verify a mobile number. Please try again later.
                 </p>
+                {import.meta.env.DEV && (
+                  <p className="text-[11px] text-mid">
+                    Developer: set <code>ALLOW_DEV_OTP=true</code> in <code>backend/.env</code> for
+                    local testing, or configure an SMS provider (see README), then restart the API.
+                  </p>
+                )}
               </div>
             ) : (
               <form onSubmit={handleSendPhoneTabOtp} className="space-y-4">
@@ -840,7 +900,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
                   className="gc-btn-gold w-full py-3.5 text-sm inline-flex items-center justify-center gap-2"
                 >
                   {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>{submitting ? 'Sending OTP via Twilio...' : 'Send Verification OTP'}</span>
+                  <span>{submitting ? 'Sending OTP...' : 'Send Verification OTP'}</span>
                 </button>
 
                 <div className="text-center text-xs text-mid">

@@ -4,7 +4,7 @@ This guide covers deploying the actual **Go Coolie** stack:
 - **Frontend:** React 19 + TypeScript + Vite (`dist/` static SPA + PWA)
 - **Backend API:** Node.js (v20+) + Express (`backend/server.js`)
 - **Database:** MySQL 8+ / MariaDB 10.6+ (`database/schema.sql` + `database/migrations/`)
-- **Auth:** Supabase Auth (Google OAuth + Email) and/or Phone OTP (MSG91 / Twilio)
+- **Auth:** Email/password + mandatory mobile OTP (Twilio Verify or Fast2SMS via the backend), optional Supabase Auth (Google OAuth + email recovery)
 
 > **Security rule:** Never commit `.env`, `backend/.env`, database dumps, or uploaded identity documents (`backend/private_uploads/`) to version control.
 
@@ -21,7 +21,12 @@ This guide covers deploying the actual **Go Coolie** stack:
    ```bash
    mysql -u <db_user> -p gocoolie < database/migrations/001_efficient_schema_upgrade.sql
    mysql -u <db_user> -p gocoolie < database/migrations/002_launch_security.sql
+   mysql -u <db_user> -p gocoolie < database/migrations/003_msg91_mobile_verification.sql
+   mysql -u <db_user> -p gocoolie < database/migrations/004_notifications_and_billing.sql
+   mysql -u <db_user> -p gocoolie < database/migrations/004_phone_email_verification.sql
+   mysql -u <db_user> -p gocoolie < database/migrations/005_mobile_otp_verification.sql
    ```
+   (The migrations use MariaDB syntax. On MySQL 8, the API applies the `005` OTP changes itself at startup if its DB user may `ALTER` tables.)
 
 ---
 
@@ -45,10 +50,16 @@ Configure frontend and backend environment variables from `.env.example` (do **n
 - `PRIVATE_UPLOAD_DIR` — Private worker KYC documents directory **outside** web root (default: `backend/private_uploads`)
 
 ### External Providers (configure only the providers you enable)
-- **Supabase Auth (Email, Google OAuth, and Phone OTP via Twilio Verify):**
+- **Mobile OTP (required — every customer & worker verifies a mobile number):** configure exactly one backend SMS provider as platform secrets (never as `VITE_` variables):
+  - **Twilio Verify:** `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` (Verify Service code length must equal `OTP_LENGTH`, default 6), or
+  - **Fast2SMS:** `FAST2SMS_API_KEY` (OTP route; complete any verification Fast2SMS requires for API OTP sending), or
+  - `OTP_PROVIDER=supabase` to keep the legacy browser-side Supabase phone OTP flow (Twilio configured inside **Supabase Dashboard → Authentication → Providers → Phone**).
+  - `ALLOW_DEV_OTP` / `OTP_PROVIDER=dev` are **refused in production** (the server will not start) because they reveal codes.
+  - Optional: `OTP_SECRET` (separate HMAC key for stored code hashes; defaults to `JWT_SECRET`).
+  - Verify after deploy: the API startup log prints `Mobile OTP provider: <name>`; `GET /api/auth/providers` returns `"phone_otp_enabled": true`.
+- **Supabase Auth (optional — Google OAuth & email password recovery):**
   - Backend: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and optionally `SUPABASE_JWT_SECRET`
   - Frontend: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`
-  - Configure Twilio Verify credentials (`Twilio Account SID`, `Twilio Auth Token`, `Twilio Verify Service SID`) exclusively inside **Supabase Dashboard → Authentication → Sign In / Providers → Phone → Twilio Verify**. Never put Twilio secrets in `.env` or frontend variables.
   - Legacy MSG91 docs/archive: `docs/integrations/MSG91_LEGACY.md`.
 - **Razorpay (Online UPI/Card & Wallet Top-Up):**
   - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`
@@ -130,6 +141,8 @@ server {
 ## 6. Verification Checklist Before Launch
 
 - `GET /api/health` returns `200 OK` with `"database": "connected"`.
+- `GET /api/auth/providers` reports a real SMS provider (`twilio_verify` or `fast2sms`) with `"phone_otp_enabled": true`, and a test sign-up receives the OTP by SMS.
+- At least one worker is approved in the Admin portal and Online, so customer requests in their service radius are delivered.
 - Direct request to `/uploads/documents/...` returns `404` (private docs are accessible only via `/api/documents/:id/signed-url` + `/api/documents/:id/file` for the owning worker or admin).
 - Supabase **Authentication → URL Configuration** includes your production `Site URL` and `https://app.yourdomain.com/**` in **Redirect URLs**.
 - PWA icons (`/icons/icon-192.png`, `/icons/icon-512.png`, `/icons/maskable-512.png`) and `/sw.js` load with `200 OK` and authenticated `/api/*` responses are never cached by the service worker.

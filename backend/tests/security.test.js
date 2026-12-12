@@ -622,14 +622,19 @@ test('Live API enforces wallet, payment, worker privacy, private docs, and autho
     const nameOnlyBody = await nameOnlyRes.json();
     assert.equal(Boolean(nameOnlyBody.customer.mobile_verified), true);
 
-    // G. /api/auth/providers reports Supabase Twilio Verify as phone OTP provider without MSG91
+    // G. /api/auth/providers describes the active OTP provider (environment-independent),
+    //    never exposes secrets and no longer advertises the archived MSG91 widget
     const providersRes = await fetch('http://localhost:5000/api/auth/providers');
     assert.equal(providersRes.status, 200);
     const providersBody = await providersRes.json();
-    assert.equal(providersBody.phone_otp_enabled, true);
-    assert.equal(providersBody.phone_otp_provider, 'supabase_twilio_verify');
+    assert.ok(
+      ['twilio_verify', 'fast2sms', 'dev', 'supabase', 'none'].includes(providersBody.phone_otp_provider)
+    );
+    assert.equal(providersBody.phone_otp_enabled, providersBody.phone_otp_provider !== 'none');
+    assert.ok(providersBody.otp_length >= 4 && providersBody.otp_length <= 8);
     assert.equal('msg91_widget' in providersBody, false);
-    assert.equal(providersBody.phone_email?.clientId, '15639111424396018783');
+    assert.equal(typeof providersBody.phone_email?.enabled, 'boolean');
+    assert.equal(JSON.stringify(providersBody).includes(env.jwtSecret), false);
 
     // H. /api/auth/verify-phone requires authentication & rejects untrusted SSRF URLs
     const unauthPe = await fetch('http://localhost:5000/api/auth/verify-phone', {

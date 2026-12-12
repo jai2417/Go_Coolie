@@ -3,6 +3,7 @@ import { withTransaction } from '../config/db.js';
 import { env as defaultEnv } from '../config/env.js';
 import { verifySupabaseAccessToken } from '../middleware/auth.js';
 import { cleanStr, httpError, isValidIndianPhone, normalizePhone } from '../utils/helpers.js';
+import { claimVerifiedPhone } from './phoneAccounts.js';
 
 export function extractVerifiedIndianPhoneFromSupabaseUser(sbUser) {
   if (!sbUser || !sbUser.phone) return null;
@@ -85,8 +86,9 @@ export async function syncSupabaseUserProfile({
       );
     }
     if (!existing.length && verifiedPhone) {
+      // Only match on a number that the account itself verified (never an unverified claim)
       [existing] = await conn.execute(
-        `SELECT * FROM ${table} WHERE phone = ? LIMIT 1 FOR UPDATE`,
+        `SELECT * FROM ${table} WHERE phone = ? AND mobile_verified = 1 LIMIT 1 FOR UPDATE`,
         [verifiedPhone]
       );
     }
@@ -99,17 +101,7 @@ export async function syncSupabaseUserProfile({
       }
 
       if (verifiedPhone) {
-        const [dupPhone] = await conn.execute(
-          `SELECT id FROM ${table} WHERE phone = ? AND id <> ? LIMIT 1`,
-          [verifiedPhone, current.id]
-        );
-        if (dupPhone.length) {
-          throw httpError(
-            409,
-            'This mobile number is already registered with another account',
-            'PHONE_ALREADY_IN_USE'
-          );
-        }
+        await claimVerifiedPhone(conn, table, verifiedPhone, current.id);
       }
 
       await conn.execute(
@@ -149,6 +141,9 @@ export async function syncSupabaseUserProfile({
              (supabase_uid, email, full_name, avatar_url, phone, phone_country_code, mobile_verified, mobile_verified_at)
              VALUES (?, ?, ?, ?, ?, '+91', ?, IF(? = 1, NOW(), NULL))`;
       const isPhoneVerifiedFlag = verifiedPhone ? 1 : 0;
+      if (verifiedPhone) {
+        await claimVerifiedPhone(conn, table, verifiedPhone, 0);
+      }
       const insertParams =
         role === 'worker'
           ? [
@@ -240,17 +235,8 @@ export async function verifySupabasePhoneForAccount({
       throw httpError(404, 'Account not found or inactive');
     }
 
-    const [dupPhone] = await conn.execute(
-      `SELECT id FROM ${table} WHERE phone = ? AND id <> ? LIMIT 1`,
-      [verifiedPhone, userId]
-    );
-    if (dupPhone.length) {
-      throw httpError(
-        409,
-        'This mobile number is already registered with another account',
-        'PHONE_ALREADY_IN_USE'
-      );
-    }
+    // Verified elsewhere -> 409; an unverified copy on another account is released
+    await claimVerifiedPhone(conn, table, verifiedPhone, userId);
 
     const [dupUid] = await conn.execute(
       `SELECT id FROM ${table} WHERE supabase_uid = ? AND id <> ? LIMIT 1`,
@@ -340,12 +326,8 @@ export async function registerVerifiedAccountWithSupabasePhone({
       throw httpError(409, 'An account with this email already exists', 'EMAIL_ALREADY_IN_USE');
     }
 
-    const [dupPhone] = await conn.execute(`SELECT id FROM ${table} WHERE phone = ? LIMIT 1 FOR UPDATE`, [
-      verifiedPhone,
-    ]);
-    if (dupPhone.length) {
-      throw httpError(409, 'An account with this mobile number already exists', 'PHONE_ALREADY_IN_USE');
-    }
+    // Verified elsewhere -> 409; an unverified copy on another account is released
+    await claimVerifiedPhone(conn, table, verifiedPhone, 0);
 
     const [dupUid] = await conn.execute(
       `SELECT id FROM ${table} WHERE supabase_uid = ? LIMIT 1 FOR UPDATE`,
@@ -432,12 +414,14 @@ export async function resetPasswordWithSupabasePhone({
   const newHash = await bcrypt.hash(cleanPassword, 12);
 
   return await withTransactionFn(async (conn) => {
+    // Only an account whose number was itself verified may be reset by phone OTP; otherwise
+    // whoever owns a mistyped/unverified number could take over that account.
     const [rows] = await conn.execute(
-      `SELECT id, is_active FROM ${table} WHERE phone = ? LIMIT 1 FOR UPDATE`,
+      `SELECT id, is_active FROM ${table} WHERE phone = ? AND mobile_verified = 1 LIMIT 1 FOR UPDATE`,
       [cleanPhone]
     );
     if (!rows.length) {
-      throw httpError(404, 'No account found with this mobile number');
+      throw httpError(404, 'No account found with this verified mobile number');
     }
     if (!rows[0].is_active) {
       throw httpError(403, 'This account has been deactivated by admin');

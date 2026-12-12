@@ -377,18 +377,26 @@ CREATE TABLE IF NOT EXISTS notifications (
   INDEX idx_notif_recipient (recipient_role, recipient_id, read_at, created_at)
 ) ENGINE=InnoDB;
 
--- 17. Shared OTP Challenges (Hashed codes, rate limits, expiry, single-use)
+-- 17. Mobile OTP Challenges (purpose-bound, HMAC-hashed codes, rate limits, expiry, single-use)
+--     purpose: register | login | verify_mobile | reset_password
+--     code_hash is NULL for Twilio Verify until the code is approved (Twilio holds the code)
 CREATE TABLE IF NOT EXISTS otp_challenges (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  purpose VARCHAR(32) NOT NULL DEFAULT 'login',
   role ENUM('customer','worker') NOT NULL,
   phone VARCHAR(20) NOT NULL,
-  code_hash VARCHAR(64) NOT NULL,
+  user_id INT UNSIGNED NULL,
+  provider VARCHAR(32) NOT NULL DEFAULT 'local',
+  code_hash VARCHAR(64) NULL,
   ip_address VARCHAR(64) NOT NULL,
   attempts INT UNSIGNED NOT NULL DEFAULT 0,
   max_attempts INT UNSIGNED NOT NULL DEFAULT 5,
   expires_at DATETIME NOT NULL,
+  verified_at DATETIME NULL,
   consumed_at DATETIME NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_otp_lookup (purpose, role, phone, id),
+  INDEX idx_otp_phone_created (phone, created_at),
   INDEX idx_otp_role_phone_created (role, phone, created_at),
   INDEX idx_otp_ip_created (ip_address, created_at),
   INDEX idx_otp_expires (expires_at)

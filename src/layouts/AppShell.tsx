@@ -39,59 +39,57 @@ export const AppShell: React.FC<AppShellProps> = ({
   const seenIdsRef = useRef<Set<number>>(new Set());
   const initializedRef = useRef(false);
 
-  const fetchNotifications = useCallback(async () => {
-    if (!session) return;
-    try {
-      const res = await apiRequest<{
-        notifications: AppNotification[];
-        unreadCount: number;
-      }>('/notifications');
+  // Keyed on *who* is signed in, not on the session object: profile refreshes replace the
+  // session object every few seconds, and resetting here used to silently swallow new
+  // notifications (e.g. a worker's "New request" toast) that arrived in between.
+  const sessionKey = session ? `${session.role}:${session.user?.id ?? ''}` : '';
+
+  const applyNotifications = useCallback(
+    (res: { notifications: AppNotification[]; unreadCount: number }) => {
       setNotifications(res.notifications);
       setUnreadCount(res.unreadCount);
 
       if (!initializedRef.current) {
         res.notifications.forEach((n) => seenIdsRef.current.add(n.id));
         initializedRef.current = true;
-      } else {
-        const fresh = res.notifications.filter(
-          (n) => !n.read_at && !seenIdsRef.current.has(n.id)
-        );
-        fresh.forEach((n) => seenIdsRef.current.add(n.id));
-        if (fresh.length > 0) {
-          const latest = fresh[0];
-          toast(`${latest.title}: ${latest.message}`, 'info');
-        }
+        return;
       }
+      const fresh = res.notifications.filter((n) => !n.read_at && !seenIdsRef.current.has(n.id));
+      fresh.forEach((n) => seenIdsRef.current.add(n.id));
+      if (fresh.length > 0) {
+        const latest = fresh[0];
+        toast(
+          fresh.length > 1
+            ? `${latest.title}: ${latest.message} (+${fresh.length - 1} more)`
+            : `${latest.title}: ${latest.message}`,
+          'info'
+        );
+      }
+    },
+    [toast]
+  );
+
+  const fetchNotifications = useCallback(async () => {
+    if (!sessionKey) return;
+    try {
+      const res = await apiRequest<{ notifications: AppNotification[]; unreadCount: number }>(
+        '/notifications'
+      );
+      applyNotifications(res);
     } catch {
       // ignore transient network errors
     }
-  }, [session, toast]);
+  }, [applyNotifications, sessionKey]);
 
   useEffect(() => {
     initializedRef.current = false;
     seenIdsRef.current.clear();
-    if (!session) return;
+    if (!sessionKey) return;
     let active = true;
     const run = () => {
       apiRequest<{ notifications: AppNotification[]; unreadCount: number }>('/notifications')
         .then((res) => {
-          if (!active) return;
-          setNotifications(res.notifications);
-          setUnreadCount(res.unreadCount);
-
-          if (!initializedRef.current) {
-            res.notifications.forEach((n) => seenIdsRef.current.add(n.id));
-            initializedRef.current = true;
-          } else {
-            const fresh = res.notifications.filter(
-              (n) => !n.read_at && !seenIdsRef.current.has(n.id)
-            );
-            fresh.forEach((n) => seenIdsRef.current.add(n.id));
-            if (fresh.length > 0) {
-              const latest = fresh[0];
-              toast(`${latest.title}: ${latest.message}`, 'info');
-            }
-          }
+          if (active) applyNotifications(res);
         })
         .catch(() => undefined);
     };
@@ -104,7 +102,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       clearInterval(timer);
       window.removeEventListener('focus', onFocus);
     };
-  }, [session, toast]);
+  }, [applyNotifications, sessionKey]);
 
   async function handleNotificationClick(n: AppNotification) {
     setNotifOpen(false);

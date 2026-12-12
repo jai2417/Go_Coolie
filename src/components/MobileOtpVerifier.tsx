@@ -1,13 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Edit2, Loader2, ShieldAlert, Smartphone } from 'lucide-react';
-import { useAuth, type ProfilePhoneOtpFlow } from '../hooks/useAuth';
+import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
-import { apiRequest } from '../services/api';
-import {
-  getConfiguredOtpLength,
-  isValidIndianMobile,
-  normalizeIndianPhoneDigits,
-} from '../lib/phone';
+import { isValidIndianMobile, normalizeIndianPhoneDigits } from '../lib/phone';
 import { OtpVerificationCard } from './OtpVerificationCard';
 import type { CustomerProfile, WorkerProfile } from '../types';
 
@@ -30,15 +25,15 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
   highlightError,
   onVerified,
 }) => {
-  const { sendProfilePhoneOtp, verifyProfilePhoneOtp } = useAuth();
+  const { otpConfig, requestOtp, verifyMobileOtp } = useAuth();
   const { toast } = useToast();
   const [status, setStatus] = useState<'idle' | 'sending' | 'otp_sent' | 'verifying' | 'error'>(
     'idle'
   );
   const [resending, setResending] = useState(false);
   const [editingNumber, setEditingNumber] = useState(false);
-  const [activeFlow, setActiveFlow] = useState<ProfilePhoneOtpFlow>('sms');
-  const [otpLength, setOtpLength] = useState<number>(() => getConfiguredOtpLength());
+  const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [resendAfter, setResendAfter] = useState(otpConfig.resendCooldownSeconds);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [cooldownSec, setCooldownSec] = useState(0);
   const inFlightRef = useRef(false);
@@ -47,14 +42,6 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
   const currentlyVerified = Boolean(
     !editingNumber && isVerified && verifiedPhone && cleanPhone === verifiedPhone
   );
-
-  useEffect(() => {
-    apiRequest<{ otp_length?: number }>('/auth/providers')
-      .then((res) => {
-        if (res.otp_length) setOtpLength(res.otp_length);
-      })
-      .catch(() => undefined);
-  }, []);
 
   useEffect(() => {
     if (cooldownSec <= 0) return;
@@ -78,13 +65,17 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
     setErrorMsg(null);
 
     try {
-      const flow = await sendProfilePhoneOtp(cleanPhone);
-      setActiveFlow(flow);
-      setCooldownSec(60);
+      const sent = await requestOtp({ purpose: 'verify_mobile', phone: cleanPhone });
+      setDevOtp(sent.devOtp);
+      setResendAfter(sent.resendAfterSeconds);
+      setCooldownSec(sent.resendAfterSeconds);
       setStatus('otp_sent');
-      toast(`OTP sent via SMS to +91 ${cleanPhone}`, 'success');
+      toast(
+        sent.devOtp ? `Dev mode: OTP is ${sent.devOtp}` : `OTP sent by SMS to +91 ${cleanPhone}`,
+        'success'
+      );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to send OTP via Twilio Verify.';
+      const msg = err instanceof Error ? err.message : 'Unable to send OTP right now.';
       if (!isResend) setStatus('error');
       setErrorMsg(msg);
       toast(msg, 'error');
@@ -94,19 +85,18 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
     }
   }
 
-  async function handleVerifyOtp(otpCode: string, activeLen: number) {
+  async function handleVerifyOtp(otpCode: string) {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setStatus('verifying');
     setErrorMsg(null);
 
     try {
-      const updatedUser = await verifyProfilePhoneOtp(cleanPhone, otpCode, activeFlow, {
-        otpLength: activeLen,
-      });
+      const updatedUser = await verifyMobileOtp(cleanPhone, otpCode);
       setEditingNumber(false);
       setStatus('idle');
       setCooldownSec(0);
+      setDevOtp(null);
       if (updatedUser.phone) {
         onPhoneChange(updatedUser.phone);
       }
@@ -121,6 +111,8 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
       inFlightRef.current = false;
     }
   }
+
+  const otpUnavailable = otpConfig.loaded && !otpConfig.enabled;
 
   return (
     <div className="space-y-2.5">
@@ -179,7 +171,9 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
         ) : (
           <button
             type="button"
-            disabled={status === 'sending' || status === 'verifying' || cooldownSec > 0}
+            disabled={
+              status === 'sending' || status === 'verifying' || cooldownSec > 0 || otpUnavailable
+            }
             onClick={handleSendOtp}
             className="gc-btn-gold px-4 py-3 rounded-[12px] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-all disabled:opacity-60"
           >
@@ -203,21 +197,22 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
       {status === 'otp_sent' || status === 'verifying' ? (
         <OtpVerificationCard
           phoneDigits={cleanPhone}
-          title="Confirm Mobile Change OTP"
-          subtitle={`Enter the SMS verification code sent via Supabase (${
-            activeFlow === 'phone_change' ? 'Phone Update' : 'SMS OTP'
-          })`}
-          otpLength={otpLength}
-          cooldownSeconds={cooldownSec || 60}
+          title="Confirm your mobile number"
+          subtitle={`Enter the ${otpConfig.otpLength}-digit code sent by SMS to`}
+          otpLength={otpConfig.otpLength}
+          cooldownSeconds={resendAfter}
           submitting={status === 'verifying'}
           resending={resending}
           errorMessage={errorMsg}
           submitLabel="Confirm & Save Mobile"
+          providerLabel={otpConfig.label}
+          devOtp={devOtp}
           onVerify={handleVerifyOtp}
           onResend={handleSendOtp}
           onEditPhone={() => {
             setStatus('idle');
             setErrorMsg(null);
+            setDevOtp(null);
           }}
         />
       ) : null}
@@ -229,9 +224,11 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
         </p>
       ) : status !== 'otp_sent' && status !== 'verifying' ? (
         <p className="text-[11px] text-mid">
-          {verifiedPhone && cleanPhone !== verifiedPhone
+          {otpUnavailable
+            ? 'Mobile OTP is not configured on this server yet, so numbers cannot be verified right now.'
+            : verifiedPhone && cleanPhone !== verifiedPhone
             ? 'New number requires OTP verification before saving. Click Verify Mobile.'
-            : 'Click Verify Mobile to receive a one-time SMS code via Supabase Auth (Twilio Verify).'}
+            : 'Click Verify Mobile to receive a one-time code by SMS.'}
         </p>
       ) : null}
 

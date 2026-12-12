@@ -205,6 +205,36 @@ export interface Booking {
   quotations?: WorkerQuotation[];
   payment?: PaymentRecord | null;
   review?: ReviewRecord | null;
+  /** Customer view while REQUESTED: who can currently see the request */
+  dispatch?: BookingDispatchSummary | null;
+}
+
+export type BookingDispatchSummary =
+  | { mode: 'direct'; worker_name: string | null }
+  | { mode: 'broadcast'; eligible_workers: number };
+
+/** Result of creating a request: how it was delivered to workers */
+export interface BookingDispatchResult {
+  mode: 'direct' | 'broadcast';
+  notified_workers: number;
+}
+
+export type BroadcastBlockReason = 'MOBILE_NOT_VERIFIED' | 'NOT_APPROVED' | 'OFFLINE';
+
+/** Worker view: whether nearby customer requests can reach this worker, and why not */
+export interface WorkerBroadcastStatus {
+  eligible: boolean;
+  blocked_reasons: BroadcastBlockReason[];
+  hidden_open_requests: number;
+  service_radius_km: number | null;
+  has_location: boolean;
+}
+
+export interface WorkerInbox {
+  myJobs: Booking[];
+  openRequests: Booking[];
+  directRequests?: Booking[];
+  broadcast?: WorkerBroadcastStatus;
 }
 
 export interface ChatMessage {

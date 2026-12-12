@@ -13,9 +13,70 @@ const KNOWN_DEV_SECRETS = new Set([
   'gocoolie_dev_jwt_secret_change_in_prod',
   'gocoolie_local_dev_jwt_secret_2026',
   'replace_with_strong_random_secret',
+  'replace_with_at_least_32_char_random_secret',
   'changeme',
   'secret',
 ]);
+
+/**
+ * Phone OTP providers:
+ *  - twilio_verify: backend calls Twilio Verify directly (Twilio generates, sends & checks the code)
+ *  - fast2sms:      backend generates the code, stores only its HMAC hash, sends it via Fast2SMS OTP route
+ *  - dev:           local development only — code is printed in the backend console and returned to the UI
+ *  - supabase:      legacy flow where the browser talks to Supabase Auth phone OTP (Twilio inside Supabase)
+ *  - none:          phone OTP disabled (no provider configured)
+ */
+export const OTP_PROVIDERS = ['twilio_verify', 'fast2sms', 'dev', 'supabase', 'none'];
+
+const PLACEHOLDER_PATTERN = /your-project-ref|your-supabase-anon-key|^replace_with|^your[_-]/i;
+
+/** True when an env value is set and is not one of the `.env.example` placeholders. */
+export function isConfiguredValue(value) {
+  const v = String(value ?? '').trim();
+  return Boolean(v) && !PLACEHOLDER_PATTERN.test(v);
+}
+
+export function isTruthyFlag(value) {
+  return ['1', 'true', 'yes', 'on'].includes(String(value ?? '').trim().toLowerCase());
+}
+
+function clampInt(raw, min, max, fallback) {
+  const n = Number(raw);
+  if (raw === undefined || raw === null || raw === '' || !Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+function hasTwilioVerifyConfig(rawEnv) {
+  return (
+    isConfiguredValue(rawEnv.TWILIO_ACCOUNT_SID) &&
+    isConfiguredValue(rawEnv.TWILIO_AUTH_TOKEN) &&
+    isConfiguredValue(rawEnv.TWILIO_VERIFY_SERVICE_SID)
+  );
+}
+
+function hasSupabaseConfig(rawEnv) {
+  return (
+    isConfiguredValue(rawEnv.SUPABASE_URL || rawEnv.VITE_SUPABASE_URL) &&
+    isConfiguredValue(rawEnv.SUPABASE_ANON_KEY || rawEnv.VITE_SUPABASE_ANON_KEY)
+  );
+}
+
+/**
+ * Pick the phone OTP provider. An explicit OTP_PROVIDER always wins; otherwise the first
+ * configured real SMS provider is used, then dev mode (only outside production), then Supabase.
+ */
+export function resolveOtpProvider(rawEnv = process.env) {
+  const isProd = (rawEnv.NODE_ENV || 'development') === 'production';
+  const explicit = String(rawEnv.OTP_PROVIDER || '').trim().toLowerCase();
+  if (explicit) {
+    return explicit === 'console' ? 'dev' : explicit;
+  }
+  if (hasTwilioVerifyConfig(rawEnv)) return 'twilio_verify';
+  if (isConfiguredValue(rawEnv.FAST2SMS_API_KEY)) return 'fast2sms';
+  if (!isProd && isTruthyFlag(rawEnv.ALLOW_DEV_OTP)) return 'dev';
+  if (hasSupabaseConfig(rawEnv)) return 'supabase';
+  return 'none';
+}
 
 export function parseAllowedOrigins(rawEnv = process.env) {
   const isProd = (rawEnv.NODE_ENV || 'development') === 'production';
@@ -69,6 +130,32 @@ export function validateEnvConfig(rawEnv = process.env) {
     errors.push('RAZORPAY_KEY_ID requires RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET');
   }
 
+  // Phone OTP provider sanity checks
+  const otpProvider = resolveOtpProvider(rawEnv);
+  if (!OTP_PROVIDERS.includes(otpProvider)) {
+    errors.push(`OTP_PROVIDER must be one of: ${OTP_PROVIDERS.join(', ')} (got "${otpProvider}")`);
+  }
+  if (otpProvider === 'twilio_verify' && !hasTwilioVerifyConfig(rawEnv)) {
+    errors.push(
+      'OTP_PROVIDER=twilio_verify requires TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_VERIFY_SERVICE_SID'
+    );
+  }
+  if (otpProvider === 'fast2sms' && !isConfiguredValue(rawEnv.FAST2SMS_API_KEY)) {
+    errors.push('OTP_PROVIDER=fast2sms requires FAST2SMS_API_KEY');
+  }
+  if (otpProvider === 'supabase' && !hasSupabaseConfig(rawEnv)) {
+    errors.push('OTP_PROVIDER=supabase requires SUPABASE_URL and SUPABASE_ANON_KEY');
+  }
+  if (isProd && (otpProvider === 'dev' || isTruthyFlag(rawEnv.ALLOW_DEV_OTP))) {
+    errors.push('ALLOW_DEV_OTP / OTP_PROVIDER=dev is forbidden in production because it reveals OTP codes');
+  }
+  if (rawEnv.OTP_LENGTH !== undefined && rawEnv.OTP_LENGTH !== '') {
+    const len = Number(rawEnv.OTP_LENGTH);
+    if (!Number.isInteger(len) || len < 4 || len > 8) {
+      errors.push('OTP_LENGTH must be a whole number between 4 and 8');
+    }
+  }
+
   if (errors.length) {
     throw new Error(`Invalid environment configuration:\n - ${errors.join('\n - ')}`);
   }
@@ -77,6 +164,18 @@ export function validateEnvConfig(rawEnv = process.env) {
 export function buildEnv(rawEnv = process.env) {
   const nodeEnv = rawEnv.NODE_ENV || 'development';
   const isProduction = nodeEnv === 'production';
+  const jwtSecret =
+    rawEnv.JWT_SECRET || (isProduction ? '' : 'gocoolie_dev_jwt_secret_change_in_prod');
+  const otpLength = clampInt(
+    rawEnv.OTP_LENGTH || rawEnv.SUPABASE_OTP_LENGTH || rawEnv.VITE_SUPABASE_OTP_LENGTH,
+    4,
+    8,
+    6
+  );
+  const otpProvider = resolveOtpProvider(rawEnv);
+  // Dev mode sends no SMS (nothing to pay for or abuse), and every local request arrives from
+  // 127.0.0.1 through the Vite proxy — so only the production caps are strict by default.
+  const devOtp = otpProvider === 'dev';
 
   return {
     port: Number(rawEnv.PORT || 5000),
@@ -84,9 +183,28 @@ export function buildEnv(rawEnv = process.env) {
     isProduction,
     clientOrigin: rawEnv.CLIENT_ORIGIN || (isProduction ? '' : 'http://localhost:5173'),
     allowedOrigins: parseAllowedOrigins(rawEnv),
-    jwtSecret:
-      rawEnv.JWT_SECRET ||
-      (isProduction ? '' : 'gocoolie_dev_jwt_secret_change_in_prod'),
+    jwtSecret,
+    otp: {
+      provider: otpProvider,
+      length: otpLength,
+      ttlSeconds: clampInt(rawEnv.OTP_TTL_SECONDS, 60, 1800, 300),
+      resendCooldownSeconds: clampInt(rawEnv.OTP_RESEND_COOLDOWN_SECONDS, 0, 300, 30),
+      maxAttempts: clampInt(rawEnv.OTP_MAX_ATTEMPTS, 3, 10, 5),
+      maxSendsPerPhonePerHour: clampInt(rawEnv.OTP_MAX_SENDS_PER_PHONE_HOUR, 1, 50, devOtp ? 50 : 5),
+      maxSendsPerIpPer15Min: clampInt(rawEnv.OTP_MAX_SENDS_PER_IP_15M, 1, 1000, devOtp ? 500 : 20),
+      // Codes are stored only as HMAC hashes keyed with this secret
+      secret: rawEnv.OTP_SECRET || jwtSecret,
+    },
+    twilio: {
+      accountSid: isConfiguredValue(rawEnv.TWILIO_ACCOUNT_SID) ? rawEnv.TWILIO_ACCOUNT_SID.trim() : '',
+      authToken: isConfiguredValue(rawEnv.TWILIO_AUTH_TOKEN) ? rawEnv.TWILIO_AUTH_TOKEN.trim() : '',
+      verifyServiceSid: isConfiguredValue(rawEnv.TWILIO_VERIFY_SERVICE_SID)
+        ? rawEnv.TWILIO_VERIFY_SERVICE_SID.trim()
+        : '',
+    },
+    fast2sms: {
+      apiKey: isConfiguredValue(rawEnv.FAST2SMS_API_KEY) ? rawEnv.FAST2SMS_API_KEY.trim() : '',
+    },
     db: {
       host: rawEnv.DB_HOST || '127.0.0.1',
       port: Number(rawEnv.DB_PORT || 3306),
@@ -95,13 +213,15 @@ export function buildEnv(rawEnv = process.env) {
       database: rawEnv.DB_NAME || 'gocoolie',
     },
     supabase: {
-      url: rawEnv.SUPABASE_URL || rawEnv.VITE_SUPABASE_URL || '',
-      anonKey: rawEnv.SUPABASE_ANON_KEY || rawEnv.VITE_SUPABASE_ANON_KEY || '',
+      // `.env.example` placeholders are treated as "not configured"
+      url: isConfiguredValue(rawEnv.SUPABASE_URL || rawEnv.VITE_SUPABASE_URL)
+        ? rawEnv.SUPABASE_URL || rawEnv.VITE_SUPABASE_URL
+        : '',
+      anonKey: isConfiguredValue(rawEnv.SUPABASE_ANON_KEY || rawEnv.VITE_SUPABASE_ANON_KEY)
+        ? rawEnv.SUPABASE_ANON_KEY || rawEnv.VITE_SUPABASE_ANON_KEY
+        : '',
       jwtSecret: rawEnv.SUPABASE_JWT_SECRET || '',
-      otpLength: Math.min(
-        8,
-        Math.max(4, Number(rawEnv.SUPABASE_OTP_LENGTH || rawEnv.VITE_SUPABASE_OTP_LENGTH || 6) || 6)
-      ),
+      otpLength,
     },
     phoneEmail: {
       clientId: rawEnv.PHONE_EMAIL_CLIENT_ID || rawEnv.VITE_PHONE_EMAIL_CLIENT_ID || '',

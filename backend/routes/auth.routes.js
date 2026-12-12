@@ -26,6 +26,7 @@ import {
   syncSupabaseUserProfile,
   verifySupabasePhoneForAccount,
 } from '../services/supabasePhone.js';
+import { getOtpPublicConfig } from '../services/otp.js';
 
 const router = express.Router();
 
@@ -50,10 +51,16 @@ router.get('/providers', (_req, res) => {
   );
   const supabaseConfigured = Boolean(env.supabase.url && env.supabase.anonKey);
   const phoneEmailEnabled = Boolean(env.phoneEmail.clientId);
+  const otp = getOtpPublicConfig(env);
   res.json({
-    phone_otp_enabled: supabaseConfigured,
-    phone_otp_provider: 'supabase_twilio_verify',
-    otp_length: env.supabase.otpLength,
+    phone_otp_enabled: otp.enabled,
+    phone_otp_provider: otp.provider,
+    phone_otp_handled_by: otp.handled_by,
+    phone_otp_label: otp.provider_label,
+    otp_length: otp.otp_length,
+    otp_resend_cooldown_seconds: otp.resend_cooldown_seconds,
+    otp_expires_in_seconds: otp.expires_in_seconds,
+    otp_dev_mode: otp.dev_mode,
     phone_email: {
       enabled: phoneEmailEnabled,
       clientId: env.phoneEmail.clientId,
@@ -86,7 +93,11 @@ router.post(
     if (dupEmail.length) {
       throw httpError(409, 'An account with this email already exists', 'EMAIL_ALREADY_IN_USE');
     }
-    const dupPhone = await query(`SELECT id FROM ${table} WHERE phone = ? LIMIT 1`, [cleanPhone]);
+    // Only a *verified* owner blocks sign-up; unverified copies are released on verification
+    const dupPhone = await query(
+      `SELECT id FROM ${table} WHERE phone = ? AND mobile_verified = 1 LIMIT 1`,
+      [cleanPhone]
+    );
     if (dupPhone.length) {
       throw httpError(409, 'An account with this mobile number already exists', 'PHONE_ALREADY_IN_USE');
     }

@@ -1,5 +1,6 @@
 import { query } from '../config/db.js';
-import { cleanStr, haversineKm } from '../utils/helpers.js';
+import { cleanStr } from '../utils/helpers.js';
+import { findEligibleWorkersForRequest } from './dispatch.js';
 
 /**
  * Persist an in-app notification for a Customer, Worker, or Admin.
@@ -29,36 +30,26 @@ export async function createNotification(
 }
 
 /**
- * Notify all eligible, online, verified workers within radius about a broadcast booking request.
+ * Notify every eligible worker (online, approved, mobile-verified, matching service, inside
+ * their service radius) about a broadcast booking request. Returns the number notified.
  */
 export async function notifyEligibleWorkersForBroadcast(
-  { bookingId, serviceSlug, serviceName, customerName, customerLat, customerLng, addressText, scheduledType },
+  {
+    bookingId,
+    serviceSlug,
+    serviceName,
+    customerName,
+    customerLat,
+    customerLng,
+    addressText,
+    scheduledType,
+    excludeWorkerIds = [],
+  },
   conn = null
 ) {
-  const exec = conn && typeof conn.execute === 'function'
-    ? async (sql, params) => {
-        const [rows] = await conn.execute(sql, params);
-        return rows;
-      }
-    : query;
-
-  const workers = await exec(
-    `SELECT w.id, w.latitude, w.longitude, w.service_radius_km
-     FROM workers w
-     WHERE w.is_active = 1
-       AND w.is_available = 1
-       AND w.verification_status = 'APPROVED'
-       AND w.mobile_verified = 1
-       AND (
-         w.primary_service_slug = ?
-         OR w.primary_service_slug = 'other'
-         OR EXISTS (
-           SELECT 1 FROM worker_services ws
-           JOIN services s2 ON s2.id = ws.service_id
-           WHERE ws.worker_id = w.id AND s2.slug = ? AND ws.is_active = 1
-         )
-       )`,
-    [serviceSlug, serviceSlug]
+  const eligible = await findEligibleWorkersForRequest(
+    { serviceSlug, customerLat, customerLng, excludeWorkerIds },
+    conn
   );
 
   const areaHint = String(addressText || '')
@@ -67,19 +58,15 @@ export async function notifyEligibleWorkersForBroadcast(
     .join(',')
     .trim() || 'your area';
 
-  const eligible = workers.filter((w) => {
-    const dist = haversineKm(w.latitude, w.longitude, customerLat, customerLng);
-    return dist === null || dist <= Number(w.service_radius_km || 20);
-  });
-
   for (const w of eligible) {
+    const distanceText = w.distance_km != null ? ` (${w.distance_km} km away)` : '';
     await createNotification(
       {
         recipientRole: 'WORKER',
         recipientId: w.id,
         bookingId,
         title: `New ${serviceName || serviceSlug} Request #${bookingId}`,
-        message: `${customerName} needs ${serviceName || serviceSlug} (${scheduledType === 'SCHEDULED' ? 'Scheduled' : 'ASAP'}) near ${areaHint}. Tap to quote or accept.`,
+        message: `${customerName} needs ${serviceName || serviceSlug} (${scheduledType === 'SCHEDULED' ? 'Scheduled' : 'ASAP'}) near ${areaHint}${distanceText}. Tap to quote or accept.`,
       },
       conn
     );

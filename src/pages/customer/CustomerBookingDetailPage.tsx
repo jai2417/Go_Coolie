@@ -328,6 +328,54 @@ export const CustomerBookingDetailPage: React.FC = () => {
         </div>
       )}
 
+      {/* Live delivery status while waiting for a worker */}
+      {booking.status === 'REQUESTED' && booking.dispatch && (
+        <div
+          role="status"
+          className={`gc-card p-4 flex items-start gap-3 border-2 ${
+            booking.dispatch.mode === 'direct' || booking.dispatch.eligible_workers > 0
+              ? 'border-sage'
+              : 'border-gold-medium'
+          }`}
+        >
+          <span className="relative flex w-3 h-3 mt-1 shrink-0">
+            <span className="absolute inline-flex h-full w-full rounded-full bg-gold opacity-60 animate-ping" />
+            <span className="relative inline-flex rounded-full w-3 h-3 bg-gold" />
+          </span>
+          <div className="text-xs">
+            {booking.dispatch.mode === 'direct' ? (
+              <>
+                <div className="font-bold text-charcoal">
+                  Sent directly to {booking.dispatch.worker_name || 'your chosen worker'}
+                </div>
+                <div className="text-mid mt-0.5">
+                  They have been notified and can accept, send a quote, or decline. If they decline,
+                  your request automatically goes to other nearby workers.
+                </div>
+              </>
+            ) : booking.dispatch.eligible_workers > 0 ? (
+              <>
+                <div className="font-bold text-charcoal">
+                  {booking.dispatch.eligible_workers} nearby worker
+                  {booking.dispatch.eligible_workers > 1 ? 's can' : ' can'} see your request
+                </div>
+                <div className="text-mid mt-0.5">
+                  Quotes appear here as they come in — pick one, or a worker may accept directly.
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="font-bold text-charcoal">Waiting for workers near you</div>
+                <div className="text-mid mt-0.5">
+                  No verified workers for this service are online near your location right now. Your
+                  request stays open and reaches workers as soon as they come online nearby.
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Compare Worker Quotations (when REQUESTED) */}
       {booking.status === 'REQUESTED' && booking.quotations && booking.quotations.length > 0 && (
         <div className="gc-card p-5 space-y-3">

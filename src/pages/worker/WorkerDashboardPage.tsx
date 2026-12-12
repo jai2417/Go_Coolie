@@ -1,11 +1,40 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BellRing, MapPin, ShieldAlert, ShieldCheck } from 'lucide-react';
+import {
+  Bell,
+  BellRing,
+  CheckCircle2,
+  CircleAlert,
+  MapPin,
+  ShieldAlert,
+  ShieldCheck,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
-import type { Booking, WorkerProfile } from '../../types';
+import type { Booking, WorkerBroadcastStatus, WorkerInbox, WorkerProfile } from '../../types';
 import { BookingStatusBadge } from '../../components/BookingStatusBadge';
+import {
+  getNotificationPermission,
+  isRequestSoundEnabled,
+  playRequestChime,
+  requestNotificationPermission,
+  setRequestSoundEnabled,
+  unlockAlertSound,
+  type AlertPermission,
+} from '../../lib/requestAlerts';
+
+type EarningsSummary = { today_earnings: number; week_earnings: number; pending_earnings?: number };
+
+function fetchDashboardData() {
+  return Promise.all([
+    apiRequest<{ worker: WorkerProfile }>('/workers/profile'),
+    apiRequest<WorkerInbox>('/bookings/worker'),
+    apiRequest<{ summary: EarningsSummary }>('/workers/earnings'),
+  ]);
+}
 
 export const WorkerDashboardPage: React.FC = () => {
   const { updateLocalUser } = useAuth();
@@ -15,6 +44,7 @@ export const WorkerDashboardPage: React.FC = () => {
   const [worker, setWorker] = useState<WorkerProfile | null>(null);
   const [myJobs, setMyJobs] = useState<Booking[]>([]);
   const [openRequests, setOpenRequests] = useState<Booking[]>([]);
+  const [broadcast, setBroadcast] = useState<WorkerBroadcastStatus | null>(null);
   const [summary, setSummary] = useState({ today_earnings: 0, week_earnings: 0, pending_earnings: 0 });
   const [quoteLabor, setQuoteLabor] = useState<Record<number, string>>({});
   const [quoteParts, setQuoteParts] = useState<Record<number, string>>({});
@@ -22,53 +52,43 @@ export const WorkerDashboardPage: React.FC = () => {
   const [jobFilter, setJobFilter] = useState<'ALL' | 'ACTIVE' | 'COMPLETED'>('ALL');
   const [countdown, setCountdown] = useState(45);
   const [loading, setLoading] = useState(true);
+  const [soundOn, setSoundOn] = useState(() => isRequestSoundEnabled());
+  const [popupPermission, setPopupPermission] = useState<AlertPermission>(() =>
+    getNotificationPermission()
+  );
 
-  const loadDashboard = useCallback(async () => {
-    try {
-      const [pRes, bRes, eRes] = await Promise.all([
-        apiRequest<{ worker: WorkerProfile }>('/workers/profile'),
-        apiRequest<{ myJobs: Booking[]; openRequests: Booking[] }>('/bookings/worker'),
-        apiRequest<{ summary: { today_earnings: number; week_earnings: number; pending_earnings?: number } }>(
-          '/workers/earnings'
-        ),
-      ]);
+  const applyDashboard = useCallback(
+    ([pRes, bRes, eRes]: Awaited<ReturnType<typeof fetchDashboardData>>) => {
       setWorker(pRes.worker);
       updateLocalUser(pRes.worker);
       setMyJobs(bRes.myJobs);
       setOpenRequests(bRes.openRequests);
+      setBroadcast(bRes.broadcast || null);
       setSummary({
         today_earnings: Number(eRes.summary?.today_earnings || 0),
         week_earnings: Number(eRes.summary?.week_earnings || 0),
         pending_earnings: Number(eRes.summary?.pending_earnings || 0),
       });
+    },
+    [updateLocalUser]
+  );
+
+  const loadDashboard = useCallback(async () => {
+    try {
+      applyDashboard(await fetchDashboardData());
     } catch {
       // ignore transient error
     } finally {
       setLoading(false);
     }
-  }, [updateLocalUser]);
+  }, [applyDashboard]);
 
   useEffect(() => {
     let active = true;
     const run = () => {
-      Promise.all([
-        apiRequest<{ worker: WorkerProfile }>('/workers/profile'),
-        apiRequest<{ myJobs: Booking[]; openRequests: Booking[] }>('/bookings/worker'),
-        apiRequest<{ summary: { today_earnings: number; week_earnings: number; pending_earnings?: number } }>(
-          '/workers/earnings'
-        ),
-      ])
-        .then(([pRes, bRes, eRes]) => {
-          if (!active) return;
-          setWorker(pRes.worker);
-          updateLocalUser(pRes.worker);
-          setMyJobs(bRes.myJobs);
-          setOpenRequests(bRes.openRequests);
-          setSummary({
-            today_earnings: Number(eRes.summary?.today_earnings || 0),
-            week_earnings: Number(eRes.summary?.week_earnings || 0),
-            pending_earnings: Number(eRes.summary?.pending_earnings || 0),
-          });
+      fetchDashboardData()
+        .then((data) => {
+          if (active) applyDashboard(data);
         })
         .catch(() => undefined)
         .finally(() => {
@@ -81,7 +101,27 @@ export const WorkerDashboardPage: React.FC = () => {
       active = false;
       clearInterval(id);
     };
-  }, [updateLocalUser]);
+  }, [applyDashboard]);
+
+  async function handleEnablePopups() {
+    const result = await requestNotificationPermission();
+    setPopupPermission(result);
+    if (result === 'granted') {
+      toast('Pop-up alerts enabled — you will be alerted even when this tab is in the background.', 'success');
+    } else if (result === 'denied') {
+      toast('Pop-ups are blocked for this site. Allow notifications in your browser settings.', 'warning');
+    }
+  }
+
+  function handleToggleSound() {
+    const next = !soundOn;
+    setSoundOn(next);
+    setRequestSoundEnabled(next);
+    if (next) {
+      unlockAlertSound();
+      playRequestChime();
+    }
+  }
 
   // V2 Countdown Ring ticker when incoming requests exist
   useEffect(() => {
@@ -196,6 +236,21 @@ export const WorkerDashboardPage: React.FC = () => {
     return true;
   });
 
+  // Request delivery status (from the API, falling back to the profile while it loads)
+  const isMobileVerified = Boolean(worker?.mobile_verified);
+  const isApproved = worker?.verification_status === 'APPROVED';
+  const isOnline = Boolean(worker?.is_available);
+  const receiving = broadcast ? broadcast.eligible : isMobileVerified && isApproved && isOnline;
+  const hiddenWaiting = broadcast?.hidden_open_requests || 0;
+  const radiusKm = broadcast?.service_radius_km ?? worker?.service_radius_km ?? null;
+  const onlineLabel = !isOnline
+    ? '⚫ Offline — not receiving nearby requests'
+    : receiving
+    ? '🟢 Online — receiving nearby requests'
+    : !isMobileVerified
+    ? '🟡 Online — verify your mobile to receive requests'
+    : '🟡 Online — waiting for admin approval';
+
   return (
     <div className="max-w-4xl mx-auto space-y-6 animate-fade-up">
       {/* V2 Charcoal Worker Header */}
@@ -232,25 +287,128 @@ export const WorkerDashboardPage: React.FC = () => {
 
         <label className="flex items-center justify-between bg-white/10 border border-white/15 rounded-md px-4 py-3 cursor-pointer">
           <div>
-            <div className="text-sm font-bold">
-              {worker?.is_available
-                ? '🟢 Online — Ready for jobs'
-                : '⚫ Offline — Not accepting jobs'}
-            </div>
+            <div className="text-sm font-bold">{onlineLabel}</div>
             <div className="text-[11px] text-white/50">
-              {worker?.mobile_verified
-                ? 'Toggle to control broadcast requests (direct requests always notify you)'
+              {isMobileVerified
+                ? 'Go online to get nearby customer requests. Direct requests reach you even when offline.'
                 : 'Verify your mobile number in Profile before activating availability'}
             </div>
           </div>
           <input
             type="checkbox"
-            checked={Boolean(worker?.is_available)}
+            aria-label="Online for nearby requests"
+            checked={isOnline}
             onChange={(e) => toggleAvailability(e.target.checked)}
             className="w-5 h-5 accent-sage cursor-pointer"
           />
         </label>
       </div>
+
+      {/* Request delivery status: can customer requests reach this worker, and if not, why */}
+      <section
+        aria-label="Request delivery status"
+        className={`gc-card p-4 sm:p-5 space-y-3 border-2 ${receiving ? 'border-sage' : 'border-gold-medium'}`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            {receiving ? (
+              <CheckCircle2 className="w-5 h-5 text-sage shrink-0 mt-0.5" />
+            ) : (
+              <CircleAlert className="w-5 h-5 text-gold shrink-0 mt-0.5" />
+            )}
+            <div>
+              <div className="text-sm font-bold text-charcoal">
+                {receiving
+                  ? 'You are receiving nearby customer requests'
+                  : 'Nearby customer requests cannot reach you yet'}
+              </div>
+              <div className="text-[11px] text-mid mt-0.5">
+                {receiving
+                  ? `New requests for your services${
+                      broadcast?.has_location !== false && radiusKm ? ` within ${radiusKm} km` : ''
+                    } appear below automatically, with an alert.`
+                  : 'Finish the steps below. Customers who pick you directly can still send you requests.'}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-border bg-white text-[11px] font-bold text-charcoal hover:border-gold"
+            >
+              {soundOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+              {soundOn ? 'Alert sound on' : 'Alert sound off'}
+            </button>
+            {popupPermission !== 'unsupported' && popupPermission !== 'granted' && (
+              <button
+                type="button"
+                onClick={handleEnablePopups}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-gold bg-gold-light text-[11px] font-bold text-walnut hover:bg-gold-medium"
+              >
+                <Bell className="w-3.5 h-3.5" /> Enable pop-up alerts
+              </button>
+            )}
+          </div>
+        </div>
+
+        {!receiving && hiddenWaiting > 0 && (
+          <div className="p-2.5 rounded-md bg-gold-light border border-gold text-xs font-bold text-walnut">
+            {hiddenWaiting} customer request{hiddenWaiting > 1 ? 's are' : ' is'} waiting near you
+            right now — complete the steps below to see {hiddenWaiting > 1 ? 'them' : 'it'}.
+          </div>
+        )}
+
+        {!receiving && (
+          <ul className="grid sm:grid-cols-3 gap-2 text-xs">
+            <li
+              className={`p-2.5 rounded-md border ${isMobileVerified ? 'border-sage bg-sage-light' : 'border-border bg-parchment'}`}
+            >
+              <div className="font-bold text-charcoal">
+                {isMobileVerified ? '✓' : '1.'} Mobile number verified
+              </div>
+              {!isMobileVerified && (
+                <Link to="/worker/profile" className="text-[11px] font-bold text-gold hover:underline">
+                  Verify with OTP →
+                </Link>
+              )}
+            </li>
+            <li className={`p-2.5 rounded-md border ${isApproved ? 'border-sage bg-sage-light' : 'border-border bg-parchment'}`}>
+              <div className="font-bold text-charcoal">{isApproved ? '✓' : '2.'} Approved by admin</div>
+              {!isApproved && (
+                <div className="text-[11px] text-mid">
+                  Status: {worker?.verification_status || 'PENDING'} ·{' '}
+                  <Link to="/worker/onboarding" className="font-bold text-gold hover:underline">
+                    Upload ID documents →
+                  </Link>
+                </div>
+              )}
+            </li>
+            <li className={`p-2.5 rounded-md border ${isOnline ? 'border-sage bg-sage-light' : 'border-border bg-parchment'}`}>
+              <div className="font-bold text-charcoal">{isOnline ? '✓' : '3.'} Online</div>
+              {!isOnline && (
+                <button
+                  type="button"
+                  onClick={() => toggleAvailability(true)}
+                  className="text-[11px] font-bold text-gold hover:underline"
+                >
+                  Go online →
+                </button>
+              )}
+            </li>
+          </ul>
+        )}
+
+        <div className="text-[11px] text-mid flex flex-wrap items-center gap-1">
+          <MapPin className="w-3 h-3 text-gold shrink-0" />
+          {broadcast && !broadcast.has_location
+            ? 'No service location saved — requests from any distance are shown.'
+            : `Service area: within ${radiusKm ?? 5} km of ${worker?.home_address || worker?.city_area || 'your saved location'}.`}
+          <Link to="/worker/profile" className="font-bold text-gold hover:underline">
+            Change
+          </Link>
+        </div>
+      </section>
 
       {/* 4-Col Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
@@ -311,9 +469,15 @@ export const WorkerDashboardPage: React.FC = () => {
 
         {openRequests.length === 0 ? (
           <div className="gc-card p-6 text-center text-xs text-mid">
-            {worker?.is_available
-              ? 'No open customer requests in your service radius right now.'
-              : 'You are currently Offline for broadcast requests. Toggle Online above to receive nearby requests.'}
+            {receiving
+              ? `No open customer requests for your services${
+                  broadcast?.has_location !== false ? ` within ${radiusKm ?? 5} km` : ''
+                } right now. New requests appear here automatically.`
+              : !isApproved
+              ? 'Customer requests will appear here once an admin approves your account.'
+              : !isOnline
+              ? 'You are Offline for nearby requests. Toggle Online above to start receiving them.'
+              : 'Verify your mobile number to start receiving nearby requests.'}
           </div>
         ) : (
           <div className="grid sm:grid-cols-2 gap-4">
