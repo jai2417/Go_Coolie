@@ -4,6 +4,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import { isValidIndianMobile, normalizeIndianPhoneDigits } from '../lib/phone';
 import { OtpVerificationCard } from './OtpVerificationCard';
+import { PhoneEmailButton, type PhoneEmailStatus } from './PhoneEmailButton';
 import type { CustomerProfile, WorkerProfile } from '../types';
 
 interface MobileOtpVerifierProps {
@@ -25,11 +26,13 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
   highlightError,
   onVerified,
 }) => {
-  const { otpConfig, requestOtp, verifyMobileOtp } = useAuth();
+  const { otpConfig, phoneEmail, requestOtp, verifyMobileOtp } = useAuth();
   const { toast } = useToast();
   const [status, setStatus] = useState<'idle' | 'sending' | 'otp_sent' | 'verifying' | 'error'>(
     'idle'
   );
+  const [peStatus, setPeStatus] = useState<PhoneEmailStatus>('not_verified');
+  const [justVerified, setJustVerified] = useState(false);
   const [resending, setResending] = useState(false);
   const [editingNumber, setEditingNumber] = useState(false);
   const [devOtp, setDevOtp] = useState<string | null>(null);
@@ -37,10 +40,13 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [cooldownSec, setCooldownSec] = useState(0);
   const inFlightRef = useRef(false);
+  const phoneInputRef = useRef<HTMLInputElement | null>(null);
 
   const cleanPhone = normalizeIndianPhoneDigits(phone);
+  const cleanVerifiedPhone = normalizeIndianPhoneDigits(verifiedPhone || '');
+  const usePhoneEmail = Boolean(phoneEmail.enabled && phoneEmail.clientId);
   const currentlyVerified = Boolean(
-    !editingNumber && isVerified && verifiedPhone && cleanPhone === verifiedPhone
+    !editingNumber && isVerified && cleanVerifiedPhone && cleanPhone === cleanVerifiedPhone
   );
 
   useEffect(() => {
@@ -95,6 +101,7 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
       const updatedUser = await verifyMobileOtp(cleanPhone, otpCode);
       setEditingNumber(false);
       setStatus('idle');
+      setJustVerified(true);
       setCooldownSec(0);
       setDevOtp(null);
       if (updatedUser.phone) {
@@ -112,7 +119,7 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
     }
   }
 
-  const otpUnavailable = otpConfig.loaded && !otpConfig.enabled;
+  const otpUnavailable = !usePhoneEmail && phoneEmail.loaded && otpConfig.loaded && !otpConfig.enabled;
 
   return (
     <div className="space-y-2.5">
@@ -123,6 +130,14 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
         {currentlyVerified ? (
           <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sage-light text-sage-d border border-sage">
             <CheckCircle2 className="w-3 h-3" /> Mobile Verified
+          </span>
+        ) : peStatus === 'in_progress' ? (
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-gold-light text-walnut border border-gold-medium">
+            <Loader2 className="w-3 h-3 animate-spin text-gold" /> Verifying...
+          </span>
+        ) : peStatus === 'failed' ? (
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-terra-light text-terra border border-terra/40">
+            <ShieldAlert className="w-3 h-3" /> Verification Failed
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-gold-light text-walnut border border-gold-medium">
@@ -137,13 +152,16 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
             🇮🇳 {verifiedCountryCode || '+91'}
           </div>
           <input
-            required
+            ref={phoneInputRef}
+            required={!usePhoneEmail}
             type="tel"
             inputMode="numeric"
             maxLength={10}
             readOnly={currentlyVerified || status === 'otp_sent' || status === 'verifying'}
             className={`gc-input ${
-              currentlyVerified || status === 'otp_sent' ? 'bg-parchment/70 cursor-not-allowed' : ''
+              currentlyVerified || status === 'otp_sent'
+                ? 'bg-parchment/70 cursor-not-allowed'
+                : ''
             } ${highlightError && !currentlyVerified ? 'border-terra' : ''}`}
             placeholder="9876543210"
             value={cleanPhone}
@@ -160,14 +178,42 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
             type="button"
             onClick={() => {
               setEditingNumber(true);
+              setJustVerified(false);
               setStatus('idle');
+              setPeStatus('not_verified');
               setErrorMsg(null);
+              setTimeout(() => phoneInputRef.current?.focus(), 0);
             }}
             className="px-4 py-3 rounded-[12px] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 bg-sage-light text-sage-d border border-sage hover:border-walnut transition-all"
           >
             <Edit2 className="w-3.5 h-3.5" />
             <span>Change Number</span>
           </button>
+        ) : usePhoneEmail ? (
+          <PhoneEmailButton
+            clientId={phoneEmail.clientId}
+            mode="verify"
+            variant="button"
+            buttonLabel={peStatus === 'failed' ? 'Retry Verification' : 'Verify Mobile'}
+            buttonClassName="gc-btn-gold px-4 py-3 rounded-[12px] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-all disabled:opacity-60"
+            isVerified={false}
+            onStatusChange={(nextStatus) => {
+              setPeStatus(nextStatus);
+              if (nextStatus === 'in_progress') {
+                setJustVerified(false);
+              }
+            }}
+            onErrorMessage={(msg) => setErrorMsg(msg)}
+            onVerified={(updatedUser) => {
+              setEditingNumber(false);
+              setJustVerified(true);
+              setErrorMsg(null);
+              if (updatedUser.phone) {
+                onPhoneChange(updatedUser.phone);
+              }
+              onVerified(updatedUser);
+            }}
+          />
         ) : (
           <button
             type="button"
@@ -194,7 +240,7 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
         )}
       </div>
 
-      {status === 'otp_sent' || status === 'verifying' ? (
+      {!usePhoneEmail && (status === 'otp_sent' || status === 'verifying') ? (
         <OtpVerificationCard
           phoneDigits={cleanPhone}
           title="Confirm your mobile number"
@@ -217,6 +263,23 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
         />
       ) : null}
 
+      {usePhoneEmail && peStatus === 'in_progress' && (
+        <div role="status" className="flex items-center gap-2 text-xs text-walnut font-medium">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-gold" />
+          <span>Confirming verified mobile number with Go Coolie...</span>
+        </div>
+      )}
+
+      {justVerified && currentlyVerified && (
+        <div
+          role="status"
+          className="p-2.5 rounded-md bg-sage-light border border-sage text-sage-d text-xs font-semibold flex items-center gap-2"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>Mobile number verified and saved to your profile!</span>
+        </div>
+      )}
+
       {currentlyVerified ? (
         <p className="text-[11px] text-sage-d font-medium">
           Verified mobile ({verifiedCountryCode || '+91'} {verifiedPhone}). Click Change Number to
@@ -225,7 +288,9 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
       ) : status !== 'otp_sent' && status !== 'verifying' ? (
         <p className="text-[11px] text-mid">
           {otpUnavailable
-            ? 'Mobile OTP is not configured on this server yet, so numbers cannot be verified right now.'
+            ? 'Mobile OTP is not configured on this server yet (set VITE_PHONE_EMAIL_CLIENT_ID in .env), so numbers cannot be verified right now.'
+            : usePhoneEmail
+            ? 'Click Verify Mobile to confirm your number via Phone.Email OTP.'
             : verifiedPhone && cleanPhone !== verifiedPhone
             ? 'New number requires OTP verification before saving. Click Verify Mobile.'
             : 'Click Verify Mobile to receive a one-time code by SMS.'}
@@ -237,6 +302,7 @@ export const MobileOtpVerifier: React.FC<MobileOtpVerifierProps> = ({
           type="button"
           onClick={() => {
             setEditingNumber(false);
+            setPeStatus('not_verified');
             setErrorMsg(null);
             onPhoneChange(verifiedPhone);
           }}

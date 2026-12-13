@@ -114,12 +114,18 @@ router.post(
       role = 'customer',
       user_json_url: userJsonUrl,
       full_name: fullName,
+      city_area: cityArea,
+      primary_service_slug: primaryServiceSlug,
+      custom_profession: customProfession,
     } = req.body || {};
 
     const result = await loginOrRegisterWithPhoneEmail({
       role,
       userJsonUrl,
       fullName,
+      cityArea,
+      primaryServiceSlug,
+      customProfession,
     });
     const token = signAppToken({
       id: result.user.id,
@@ -143,10 +149,12 @@ router.post(
   otpVerifyLimiter,
   asyncHandler(async (req, res) => {
     const userJsonUrl = req.body?.user_json_url;
+    const fullName = req.body?.full_name || null;
     const result = await verifyPhoneEmailAndPersist({
       role: req.user.role,
       userId: req.user.id,
       userJsonUrl,
+      fullName,
     });
     res.json({
       ok: true,

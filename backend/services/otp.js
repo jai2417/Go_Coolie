@@ -18,14 +18,13 @@ export const OTP_PURPOSES = ['register', 'login', 'verify_mobile', 'reset_passwo
 export const OTP_ROLES = ['customer', 'worker'];
 
 /** Providers where the backend talks to the SMS gateway itself. */
-export const BACKEND_OTP_PROVIDERS = new Set(['twilio_verify', 'fast2sms', 'dev']);
-/** Providers where the backend generates the code (Twilio Verify generates its own). */
+export const BACKEND_OTP_PROVIDERS = new Set(['fast2sms', 'dev']);
+/** Providers where the backend generates the code. */
 const LOCAL_CODE_PROVIDERS = new Set(['fast2sms', 'dev']);
 
 const PROVIDER_TIMEOUT_MS = 10_000;
 
 const PROVIDER_LABELS = {
-  twilio_verify: 'SMS via Twilio Verify',
   fast2sms: 'SMS via Fast2SMS',
   dev: 'Development mode (no SMS is sent)',
   supabase: 'SMS via Supabase Auth',
@@ -142,75 +141,6 @@ export async function sendFast2SmsOtp({ phone, code, cfg = defaultEnv, fetchFn =
     );
   }
   return { reference: data.request_id || null };
-}
-
-function twilioHeaders(cfg) {
-  const auth = Buffer.from(`${cfg.twilio.accountSid}:${cfg.twilio.authToken}`).toString('base64');
-  return {
-    Authorization: `Basic ${auth}`,
-    'Content-Type': 'application/x-www-form-urlencoded',
-    Accept: 'application/json',
-  };
-}
-
-function twilioServiceUrl(cfg, resource) {
-  return `https://verify.twilio.com/v2/Services/${encodeURIComponent(cfg.twilio.verifyServiceSid)}/${resource}`;
-}
-
-/** Twilio Verify: Twilio generates, delivers and later checks the code. */
-export async function startTwilioVerification({ phone, cfg = defaultEnv, fetchFn = fetch }) {
-  let resp;
-  try {
-    resp = await fetchFn(twilioServiceUrl(cfg, 'Verifications'), {
-      method: 'POST',
-      headers: twilioHeaders(cfg),
-      body: new URLSearchParams({ To: `+91${phone}`, Channel: 'sms' }).toString(),
-      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
-    });
-  } catch {
-    throw httpError(502, 'Could not reach the SMS provider. Please try again.', 'SMS_PROVIDER_UNREACHABLE');
-  }
-  const data = await readJsonSafe(resp);
-  if (resp.status === 429) {
-    throw httpError(
-      429,
-      'Too many OTP requests for this number. Please wait a few minutes and try again.',
-      'OTP_PROVIDER_RATE_LIMIT'
-    );
-  }
-  if (!resp.ok) {
-    console.error('[OTP] Twilio Verify rejected the request:', resp.status, describeProviderError(data));
-    throw httpError(
-      502,
-      'The SMS provider could not send the OTP right now. Please try again in a moment.',
-      'SMS_DELIVERY_FAILED'
-    );
-  }
-  return { reference: data.sid || null };
-}
-
-/** Returns 'approved' | 'incorrect' | 'expired' | 'max_attempts'. */
-export async function checkTwilioVerification({ phone, code, cfg = defaultEnv, fetchFn = fetch }) {
-  let resp;
-  try {
-    resp = await fetchFn(twilioServiceUrl(cfg, 'VerificationCheck'), {
-      method: 'POST',
-      headers: twilioHeaders(cfg),
-      body: new URLSearchParams({ To: `+91${phone}`, Code: String(code) }).toString(),
-      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
-    });
-  } catch {
-    throw httpError(502, 'Could not reach the SMS provider to check the OTP. Please retry.', 'SMS_PROVIDER_UNREACHABLE');
-  }
-  // Twilio deletes a verification once it is approved, expired or out of attempts -> 404
-  if (resp.status === 404) return 'expired';
-  if (resp.status === 429) return 'max_attempts';
-  const data = await readJsonSafe(resp);
-  if (!resp.ok) {
-    console.error('[OTP] Twilio Verify check failed:', resp.status, describeProviderError(data));
-    throw httpError(502, 'Could not confirm the OTP with the SMS provider. Please retry.', 'SMS_PROVIDER_ERROR');
-  }
-  return data?.status === 'approved' ? 'approved' : 'incorrect';
 }
 
 // ---------------------------------------------------------------------------
@@ -331,9 +261,7 @@ export async function issueOtpChallenge({
   );
 
   try {
-    if (provider === 'twilio_verify') {
-      await startTwilioVerification({ phone: cleanPhone, cfg, fetchFn });
-    } else if (provider === 'fast2sms') {
+    if (provider === 'fast2sms') {
       await sendFast2SmsOtp({ phone: cleanPhone, code, cfg, fetchFn });
     } else {
       logger.log(`[DEV OTP] ${purpose} code for ${role} +91 ${cleanPhone}: ${code} (no SMS sent)`);
@@ -416,19 +344,6 @@ export async function verifyOtpChallenge({
     let matched = false;
     if (challenge.code_hash) {
       matched = timingSafeHexEqual(codeHash, challenge.code_hash);
-    } else if (challenge.provider === 'twilio_verify') {
-      const status = await checkTwilioVerification({ phone: cleanPhone, code, cfg, fetchFn });
-      if (status === 'expired') {
-        await markUsed();
-        return { error: [400, 'This OTP has expired. Please request a new one.', 'OTP_EXPIRED'] };
-      }
-      if (status === 'max_attempts') {
-        await markUsed();
-        return {
-          error: [429, 'Too many incorrect attempts. Please request a new OTP.', 'OTP_TOO_MANY_ATTEMPTS'],
-        };
-      }
-      matched = status === 'approved';
     }
 
     if (!matched) {
@@ -450,7 +365,7 @@ export async function verifyOtpChallenge({
     }
 
     // Remember the approved code hash so a retried account action (e.g. after fixing a
-    // duplicate email) can be re-verified locally — Twilio refuses a second check.
+    // duplicate email) can be re-verified locally.
     await conn.execute(
       `UPDATE otp_challenges
        SET verified_at = COALESCE(verified_at, NOW()), code_hash = COALESCE(code_hash, ?)

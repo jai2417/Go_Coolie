@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Loader2, ShieldAlert, Smartphone } from 'lucide-react';
 import { apiRequest } from '../services/api';
+import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import type { CustomerProfile, WorkerProfile } from '../types';
 
@@ -24,6 +25,8 @@ interface PhoneEmailButtonProps {
   variant?: 'card' | 'button';
   buttonLabel?: string;
   buttonClassName?: string;
+  fullName?: string;
+  disabled?: boolean;
   fullWidth?: boolean;
   isVerified?: boolean;
   verifiedCountryCode?: string | null;
@@ -55,6 +58,8 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
   variant = 'card',
   buttonLabel,
   buttonClassName,
+  fullName,
+  disabled = false,
   fullWidth = false,
   isVerified = false,
   verifiedCountryCode,
@@ -64,6 +69,7 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
   onAuthUrl,
   onErrorMessage,
 }) => {
+  const { phoneEmail, updateLocalUser } = useAuth();
   const { toast } = useToast();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inFlightRef = useRef(false);
@@ -72,6 +78,7 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
   const resolvedClientId =
     propClientId?.trim() ||
     (import.meta.env.VITE_PHONE_EMAIL_CLIENT_ID as string | undefined)?.trim() ||
+    phoneEmail.clientId ||
     fetchedClientId;
 
   const [status, setStatus] = useState<PhoneEmailStatus>('not_verified');
@@ -87,7 +94,7 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
       : 'not_verified';
 
   useEffect(() => {
-    if (resolvedClientId) return;
+    if (resolvedClientId || phoneEmail.loaded) return;
     let active = true;
     apiRequest<{ phone_email?: { enabled: boolean; clientId: string } }>('/auth/providers')
       .then((res) => {
@@ -99,29 +106,36 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
     return () => {
       active = false;
     };
-  }, [resolvedClientId]);
+  }, [phoneEmail.loaded, resolvedClientId]);
 
   const handleListenerRef = useRef<(userObj: PhoneEmailCallbackPayload) => void>(() => undefined);
+  const onStatusChangeRef = useRef(onStatusChange);
+  const onErrorMessageRef = useRef(onErrorMessage);
+
+  useEffect(() => {
+    onStatusChangeRef.current = onStatusChange;
+    onErrorMessageRef.current = onErrorMessage;
+  }, [onErrorMessage, onStatusChange]);
 
   useEffect(() => {
     handleListenerRef.current = async (userObj: PhoneEmailCallbackPayload) => {
-      if (inFlightRef.current) return;
+      if (inFlightRef.current || disabled) return;
       const userJsonUrl = String(userObj?.user_json_url || '').trim();
       if (!userJsonUrl) {
         setStatus('failed');
-        onStatusChange?.('failed');
-        const msg = 'Phone verification did not return a valid confirmation URL.';
+        onStatusChangeRef.current?.('failed');
+        const msg = 'Phone verification did not return a valid confirmation URL. Please retry.';
         setErrorMsg(msg);
-        onErrorMessage?.(msg);
+        onErrorMessageRef.current?.(msg);
         toast(msg, 'error');
         return;
       }
 
       inFlightRef.current = true;
       setStatus('in_progress');
-      onStatusChange?.('in_progress');
+      onStatusChangeRef.current?.('in_progress');
       setErrorMsg(null);
-      onErrorMessage?.(null);
+      onErrorMessageRef.current?.(null);
 
       try {
         if (mode === 'login') {
@@ -130,7 +144,7 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
           }
           await onAuthUrl(userJsonUrl);
           setStatus('verified');
-          onStatusChange?.('verified');
+          onStatusChangeRef.current?.('verified');
           return;
         }
 
@@ -141,26 +155,30 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
           user: CustomerProfile | WorkerProfile;
         }>('/auth/verify-phone', {
           method: 'POST',
-          body: JSON.stringify({ user_json_url: userJsonUrl }),
+          body: JSON.stringify({
+            user_json_url: userJsonUrl,
+            full_name: fullName?.trim() || undefined,
+          }),
         });
 
         setStatus('verified');
-        onStatusChange?.('verified');
+        onStatusChangeRef.current?.('verified');
+        updateLocalUser(res.user);
         onVerified?.(res.user);
         toast(`Mobile ${res.country_code} ${res.phone} verified!`, 'success');
       } catch (err) {
         const msg =
           err instanceof Error ? err.message : 'Phone verification failed. Please try again.';
         setStatus('failed');
-        onStatusChange?.('failed');
+        onStatusChangeRef.current?.('failed');
         setErrorMsg(msg);
-        onErrorMessage?.(msg);
+        onErrorMessageRef.current?.(msg);
         toast(msg, 'error');
       } finally {
         inFlightRef.current = false;
       }
     };
-  }, [mode, onAuthUrl, onErrorMessage, onStatusChange, onVerified, toast]);
+  }, [disabled, fullName, mode, onAuthUrl, onVerified, toast, updateLocalUser]);
 
   useEffect(() => {
     if (!resolvedClientId || !containerRef.current) return;
@@ -172,12 +190,14 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
     window.phoneEmailListener = listener;
 
     containerEl.innerHTML = '';
-    const observer = new MutationObserver(() => {
-      if (containerEl.querySelector('button, a')) {
+    const syncSdkButton = () => {
+      if (containerEl.querySelector('button, a, [role="button"]')) {
         normalizeInjectedButton(containerEl);
         setSdkReadyForClientId(resolvedClientId);
       }
-    });
+    };
+
+    const observer = new MutationObserver(syncSdkButton);
     observer.observe(containerEl, { childList: true, subtree: true });
 
     const existingScript = document.querySelector('script[data-phone-email-sdk="true"]');
@@ -189,13 +209,14 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
     script.src = PHONE_EMAIL_SCRIPT_URL;
     script.async = true;
     script.dataset.phoneEmailSdk = 'true';
+    script.onload = syncSdkButton;
     script.onerror = () => {
       const msg =
         'Unable to load Phone.Email verification service. Check your network connection.';
       setStatus('failed');
-      onStatusChange?.('failed');
+      onStatusChangeRef.current?.('failed');
       setErrorMsg(msg);
-      onErrorMessage?.(msg);
+      onErrorMessageRef.current?.(msg);
     };
     document.head.appendChild(script);
 
@@ -209,7 +230,7 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
         script.parentNode.removeChild(script);
       }
     };
-  }, [resolvedClientId, onErrorMessage, onStatusChange]);
+  }, [resolvedClientId]);
 
   if (!resolvedClientId) {
     return null;
@@ -217,11 +238,15 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
 
   const labelText =
     buttonLabel ||
-    (mode === 'login'
+    (effectiveStatus === 'failed'
+      ? 'Retry Verification'
+      : mode === 'login'
       ? 'Continue with Mobile OTP'
       : effectiveStatus === 'verified'
       ? 'Change Number'
       : 'Verify Mobile');
+
+  const triggerBlocked = disabled || effectiveStatus === 'in_progress' || !sdkReady;
 
   const styledTrigger = (
     <div className={`relative inline-flex ${fullWidth ? 'w-full' : ''}`}>
@@ -229,12 +254,12 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
         type="button"
         tabIndex={-1}
         aria-hidden="true"
-        disabled={effectiveStatus === 'in_progress'}
+        disabled={disabled || effectiveStatus === 'in_progress'}
         className={
           buttonClassName ||
           `gc-btn-gold px-4 py-3 text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
             fullWidth ? 'w-full' : 'shrink-0'
-          } ${!sdkReady && effectiveStatus !== 'in_progress' ? 'opacity-80' : ''}`
+          } ${disabled || (!sdkReady && effectiveStatus !== 'in_progress') ? 'opacity-60' : ''}`
         }
       >
         {effectiveStatus === 'in_progress' ? (
@@ -259,7 +284,7 @@ export const PhoneEmailButton: React.FC<PhoneEmailButtonProps> = ({
       <div
         ref={containerRef}
         className={`pe_signin_button absolute inset-0 z-10 opacity-0 overflow-hidden ${
-          effectiveStatus === 'in_progress' || !sdkReady ? 'pointer-events-none' : 'cursor-pointer'
+          triggerBlocked ? 'pointer-events-none' : 'cursor-pointer'
         }`}
         data-client-id={resolvedClientId}
       />

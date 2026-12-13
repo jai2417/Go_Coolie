@@ -4,13 +4,11 @@ import crypto from 'crypto';
 
 import { buildEnv, resolveOtpProvider, validateEnvConfig } from '../config/env.js';
 import {
-  checkTwilioVerification,
   generateOtpCode,
   getOtpPublicConfig,
   hashOtpCode,
   issueOtpChallenge,
   sendFast2SmsOtp,
-  startTwilioVerification,
   verifyOtpChallenge,
 } from '../services/otp.js';
 import { query, pool } from '../config/db.js';
@@ -31,7 +29,6 @@ function testCfg(overrides = {}) {
   return {
     ...base,
     otp: { ...base.otp, provider: 'dev', ...overrides.otp },
-    twilio: { accountSid: 'ACtest', authToken: 'tok', verifyServiceSid: 'VAtest', ...overrides.twilio },
     fast2sms: { apiKey: 'f2s_key', ...overrides.fast2sms },
   };
 }
@@ -44,19 +41,9 @@ function randomPhone() {
 // Configuration
 // ---------------------------------------------------------------------------
 
-test('OTP provider resolution: explicit wins, then Twilio, Fast2SMS, dev (non-prod), Supabase, none', () => {
+test('OTP provider resolution: explicit wins, then Fast2SMS, dev (non-prod), Supabase, none', () => {
   assert.equal(resolveOtpProvider({ OTP_PROVIDER: 'fast2sms', FAST2SMS_API_KEY: 'k' }), 'fast2sms');
   assert.equal(resolveOtpProvider({ OTP_PROVIDER: 'console' }), 'dev');
-  assert.equal(
-    resolveOtpProvider({
-      TWILIO_ACCOUNT_SID: 'AC1',
-      TWILIO_AUTH_TOKEN: 't',
-      TWILIO_VERIFY_SERVICE_SID: 'VA1',
-      FAST2SMS_API_KEY: 'k',
-      ALLOW_DEV_OTP: 'true',
-    }),
-    'twilio_verify'
-  );
   assert.equal(resolveOtpProvider({ FAST2SMS_API_KEY: 'k', ALLOW_DEV_OTP: 'true' }), 'fast2sms');
   assert.equal(
     resolveOtpProvider({ ALLOW_DEV_OTP: 'true', SUPABASE_URL: 'https://abc.supabase.co', SUPABASE_ANON_KEY: 'x' }),
@@ -85,7 +72,7 @@ test('OTP provider resolution: explicit wins, then Twilio, Fast2SMS, dev (non-pr
 test('validateEnvConfig guards OTP settings and the example JWT secret', () => {
   assert.throws(() => validateEnvConfig({ ...PROD_BASE, ALLOW_DEV_OTP: 'true' }), /ALLOW_DEV_OTP/);
   assert.throws(() => validateEnvConfig({ ...PROD_BASE, OTP_PROVIDER: 'dev' }), /forbidden in production/);
-  assert.throws(() => validateEnvConfig({ OTP_PROVIDER: 'twilio_verify' }), /TWILIO_ACCOUNT_SID/);
+  assert.throws(() => validateEnvConfig({ OTP_PROVIDER: 'twilio_verify' }), /OTP_PROVIDER must be one of/);
   assert.throws(() => validateEnvConfig({ OTP_PROVIDER: 'fast2sms' }), /FAST2SMS_API_KEY/);
   assert.throws(() => validateEnvConfig({ OTP_PROVIDER: 'carrier_pigeon' }), /OTP_PROVIDER must be one of/);
   assert.throws(() => validateEnvConfig({ OTP_LENGTH: '12' }), /OTP_LENGTH/);
@@ -177,51 +164,6 @@ test('Fast2SMS sends the OTP route request and maps provider failures to 502', a
       }),
     (err) => err.status === 502 && err.code === 'SMS_PROVIDER_UNREACHABLE'
   );
-});
-
-test('Twilio Verify start/check use the Verify v2 API and map statuses', async () => {
-  const cfg = testCfg();
-  let captured;
-  await startTwilioVerification({
-    phone: '9876543210',
-    cfg,
-    fetchFn: async (url, opts) => {
-      captured = { url, opts };
-      return new Response(JSON.stringify({ sid: 'VE1', status: 'pending' }), { status: 201 });
-    },
-  });
-  assert.equal(captured.url, 'https://verify.twilio.com/v2/Services/VAtest/Verifications');
-  assert.equal(
-    captured.opts.headers.Authorization,
-    `Basic ${Buffer.from('ACtest:tok').toString('base64')}`
-  );
-  assert.equal(captured.opts.body, 'To=%2B919876543210&Channel=sms');
-
-  await assert.rejects(
-    () =>
-      startTwilioVerification({
-        phone: '9876543210',
-        cfg,
-        fetchFn: async () => new Response('{"code":60203}', { status: 429 }),
-      }),
-    (err) => err.status === 429 && err.code === 'OTP_PROVIDER_RATE_LIMIT'
-  );
-
-  const check = (status, body) =>
-    checkTwilioVerification({
-      phone: '9876543210',
-      code: '123456',
-      cfg,
-      fetchFn: async (url, opts) => {
-        assert.equal(url, 'https://verify.twilio.com/v2/Services/VAtest/VerificationCheck');
-        assert.equal(opts.body, 'To=%2B919876543210&Code=123456');
-        return new Response(JSON.stringify(body || {}), { status });
-      },
-    });
-  assert.equal(await check(200, { status: 'approved' }), 'approved');
-  assert.equal(await check(200, { status: 'pending' }), 'incorrect');
-  assert.equal(await check(404), 'expired');
-  assert.equal(await check(429), 'max_attempts');
 });
 
 // ---------------------------------------------------------------------------
@@ -362,19 +304,6 @@ test('issueOtpChallenge removes the challenge when SMS delivery fails and never 
     fetchFn: async () => new Response('{"return":true}', { status: 200 }),
   });
   assert.equal('dev_otp' in ok, false);
-
-  const q3 = fakeQuery();
-  await issueOtpChallenge({
-    purpose: 'login',
-    role: 'customer',
-    phone: '9876543210',
-    ipAddress: '1.2.3.4',
-    cfg: testCfg({ otp: { provider: 'twilio_verify' } }),
-    queryFn: q3,
-    fetchFn: async () => new Response('{"sid":"VE1"}', { status: 201 }),
-  });
-  const insert = q3.calls.find((c) => c.sql.startsWith('INSERT'));
-  assert.equal(insert.params[5], null, 'Twilio Verify keeps the code; nothing is hashed at send time');
 });
 
 function fakeTx(challenge) {
@@ -450,25 +379,6 @@ test('verifyOtpChallenge counts wrong codes, expires, binds to user and approves
   const ok = await verifyOtpChallenge({ purpose: 'login', role: 'customer', phone, otp: '424242', cfg, ...tx });
   assert.equal(ok.challengeId, 9);
   assert.ok(tx.executed.some((e) => e.sql.includes('SET verified_at = COALESCE(verified_at, NOW())')));
-
-  // Twilio Verify: checked remotely, then the approved code hash is stored for safe retries
-  const twilioCfg = testCfg({ otp: { provider: 'twilio_verify' } });
-  tx = fakeTx({ ...base, provider: 'twilio_verify', code_hash: null });
-  const approved = await verifyOtpChallenge({
-    purpose: 'login',
-    role: 'customer',
-    phone,
-    otp: '777777',
-    cfg: twilioCfg,
-    ...tx,
-    fetchFn: async () => new Response('{"status":"approved"}', { status: 200 }),
-  });
-  assert.equal(approved.challengeId, 9);
-  const stored = tx.executed.find((e) => e.sql.includes('code_hash = COALESCE(code_hash, ?)'));
-  assert.equal(
-    stored.params[0],
-    hashOtpCode({ purpose: 'login', role: 'customer', phone, code: '777777' }, twilioCfg.otp.secret)
-  );
 });
 
 // ---------------------------------------------------------------------------

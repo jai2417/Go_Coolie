@@ -85,7 +85,7 @@ test('validateEnvConfig rejects unsafe production defaults and allows valid prod
   assert.equal(prodBuilt.jwtSecret, '');
 });
 
-// 2. Supabase Auth + Twilio Verify Phone Extraction, Sync & Profile Verification Tests
+// 2. Supabase Auth Phone Extraction, Sync & Profile Verification Tests
 test('Supabase phone extraction, sync, profile verification, and password reset enforce strict validation', async () => {
   assert.equal(
     extractVerifiedIndianPhoneFromSupabaseUser({
@@ -628,7 +628,7 @@ test('Live API enforces wallet, payment, worker privacy, private docs, and autho
     assert.equal(providersRes.status, 200);
     const providersBody = await providersRes.json();
     assert.ok(
-      ['twilio_verify', 'fast2sms', 'dev', 'supabase', 'none'].includes(providersBody.phone_otp_provider)
+      ['fast2sms', 'dev', 'supabase', 'none'].includes(providersBody.phone_otp_provider)
     );
     assert.equal(providersBody.phone_otp_enabled, providersBody.phone_otp_provider !== 'none');
     assert.ok(providersBody.otp_length >= 4 && providersBody.otp_length <= 8);
@@ -784,6 +784,68 @@ test('Phone.Email validates host/SSRF, parses JSON, prevents replay, and updates
       }),
     (err) => err.status === 409 && err.code === 'VERIFICATION_REPLAY'
   );
+
+  // Verified duplicate phone on another customer is rejected, while unverified copy is released
+  await assert.rejects(
+    () =>
+      verifyPhoneEmailAndPersist({
+        role: 'customer',
+        userId: 21,
+        userJsonUrl: 'https://user.phone.email/user_dup_verified.json',
+        fetchFn: mockFetch,
+        withTransactionFn: async (fn) =>
+          fn({
+            async execute(sql) {
+              if (sql.includes('FROM verified_phone_email_urls')) return [[]];
+              if (sql.includes('FROM customers WHERE id = ?')) {
+                return [[{ id: 21, is_active: 1, full_name: 'Cust 21' }]];
+              }
+              if (sql.includes('FROM customers WHERE phone = ?')) {
+                return [[{ id: 99, mobile_verified: 1 }]];
+              }
+              return [[]];
+            },
+          }),
+      }),
+    (err) => err.status === 409 && err.code === 'PHONE_ALREADY_IN_USE'
+  );
+
+  let releasedSquatterId = null;
+  let updatedCustomerName = null;
+  const custPersist = await verifyPhoneEmailAndPersist({
+    role: 'customer',
+    userId: 22,
+    userJsonUrl: 'https://user.phone.email/user_claim_unverified.json',
+    fullName: 'Verified Customer',
+    fetchFn: mockFetch,
+    withTransactionFn: async (fn) =>
+      fn({
+        async execute(sql, params) {
+          if (sql.includes('FROM verified_phone_email_urls')) return [[]];
+          if (sql.includes('FROM customers WHERE id = ? LIMIT 1 FOR UPDATE')) {
+            return [[{ id: 22, is_active: 1, full_name: 'Old Name' }]];
+          }
+          if (sql.includes('FROM customers WHERE phone = ?')) {
+            return [[{ id: 88, mobile_verified: 0 }]];
+          }
+          if (sql.includes('SET phone = NULL, mobile_verified = 0')) {
+            releasedSquatterId = params[0];
+            return [{ affectedRows: 1 }];
+          }
+          if (sql.includes('UPDATE customers')) {
+            updatedCustomerName = params[2];
+            return [{ affectedRows: 1 }];
+          }
+          if (sql.includes('FROM customers WHERE id = ? LIMIT 1')) {
+            return [[{ id: 22, full_name: updatedCustomerName, phone: '9876543210', phone_country_code: '+91', mobile_verified: 1 }]];
+          }
+          return [{ insertId: 1 }];
+        },
+      }),
+  });
+  assert.equal(releasedSquatterId, 88);
+  assert.equal(custPersist.user.full_name, 'Verified Customer');
+  assert.equal(custPersist.user.mobile_verified, 1);
 });
 
 // 11. Phone.Email Passwordless Login & Arrival PIN Privacy/Validation Tests
@@ -874,6 +936,40 @@ test('loginOrRegisterWithPhoneEmail registers new user and logs in existing user
       }),
     (err) => err.status === 409 && err.code === 'VERIFICATION_REPLAY'
   );
+
+  // Worker signup via Phone.Email stores cityArea, primaryServiceSlug & syncs worker_services
+  let workerInsertedParams = null;
+  let workerServiceSynced = false;
+  const workerReg = await loginOrRegisterWithPhoneEmail({
+    role: 'worker',
+    userJsonUrl: 'https://user.phone.email/worker_1.json',
+    fullName: 'Suresh Electrician',
+    cityArea: 'Velachery, Chennai',
+    primaryServiceSlug: 'elec',
+    fetchFn: makeMockFetch('9876543212', 'Suresh'),
+    withTransactionFn: async (fn) =>
+      fn({
+        async execute(sql, params) {
+          if (sql.includes('FROM verified_phone_email_urls')) return [[]];
+          if (sql.includes('FROM workers WHERE phone = ?')) return [[]];
+          if (sql.includes('INSERT INTO workers')) {
+            workerInsertedParams = params;
+            return [{ insertId: 91 }];
+          }
+          if (sql.includes('INSERT IGNORE INTO worker_services')) {
+            workerServiceSynced = params[0] === 91 && params[1] === 'elec';
+            return [{ affectedRows: 1 }];
+          }
+          if (sql.includes('FROM workers WHERE id = ?')) {
+            return [[{ id: 91, full_name: 'Suresh Electrician', phone: '9876543212', phone_country_code: '+91', mobile_verified: 1, primary_service_slug: 'elec', city_area: 'Velachery, Chennai' }]];
+          }
+          return [{ insertId: 1 }];
+        },
+      }),
+  });
+  assert.equal(workerReg.isNewUser, true);
+  assert.equal(workerInsertedParams[4], 'elec');
+  assert.equal(workerServiceSynced, true);
 });
 
 test('Booking arrival PIN is hidden from workers and strictly validated when starting work', () => {

@@ -4,7 +4,7 @@ This guide covers deploying the actual **Go Coolie** stack:
 - **Frontend:** React 19 + TypeScript + Vite (`dist/` static SPA + PWA)
 - **Backend API:** Node.js (v20+) + Express (`backend/server.js`)
 - **Database:** MySQL 8+ / MariaDB 10.6+ (`database/schema.sql` + `database/migrations/`)
-- **Auth:** Email/password + mandatory mobile OTP (Twilio Verify or Fast2SMS via the backend), optional Supabase Auth (Google OAuth + email recovery)
+- **Auth:** Email/password + mandatory mobile OTP (Phone.Email verification + optional Fast2SMS via the backend), optional Supabase Auth (Google OAuth + email recovery)
 
 > **Security rule:** Never commit `.env`, `backend/.env`, database dumps, or uploaded identity documents (`backend/private_uploads/`) to version control.
 
@@ -50,10 +50,9 @@ Configure frontend and backend environment variables from `.env.example` (do **n
 - `PRIVATE_UPLOAD_DIR` — Private worker KYC documents directory **outside** web root (default: `backend/private_uploads`)
 
 ### External Providers (configure only the providers you enable)
-- **Mobile OTP (required — every customer & worker verifies a mobile number):** configure exactly one backend SMS provider as platform secrets (never as `VITE_` variables):
-  - **Twilio Verify:** `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` (Verify Service code length must equal `OTP_LENGTH`, default 6), or
-  - **Fast2SMS:** `FAST2SMS_API_KEY` (OTP route; complete any verification Fast2SMS requires for API OTP sending), or
-  - `OTP_PROVIDER=supabase` to keep the legacy browser-side Supabase phone OTP flow (Twilio configured inside **Supabase Dashboard → Authentication → Providers → Phone**).
+- **Mobile OTP (required — every customer & worker verifies a mobile number):**
+  - **Phone.Email (recommended for mobile verification):** set `VITE_PHONE_EMAIL_CLIENT_ID` (and/or `PHONE_EMAIL_CLIENT_ID`) using your Client ID from `https://admin.phone.email`.
+  - **Backend SMS provider (for `/api/otp/*` flows):** configure `FAST2SMS_API_KEY` (India OTP route), or `OTP_PROVIDER=supabase` for the legacy browser-side Supabase phone OTP flow.
   - `ALLOW_DEV_OTP` / `OTP_PROVIDER=dev` are **refused in production** (the server will not start) because they reveal codes.
   - Optional: `OTP_SECRET` (separate HMAC key for stored code hashes; defaults to `JWT_SECRET`).
   - Verify after deploy: the API startup log prints `Mobile OTP provider: <name>`; `GET /api/auth/providers` returns `"phone_otp_enabled": true`.
@@ -141,7 +140,7 @@ server {
 ## 6. Verification Checklist Before Launch
 
 - `GET /api/health` returns `200 OK` with `"database": "connected"`.
-- `GET /api/auth/providers` reports a real SMS provider (`twilio_verify` or `fast2sms`) with `"phone_otp_enabled": true`, and a test sign-up receives the OTP by SMS.
+- `GET /api/auth/providers` reports `phone_email.enabled: true` (when `PHONE_EMAIL_CLIENT_ID` / `VITE_PHONE_EMAIL_CLIENT_ID` is configured) or a configured SMS provider (`fast2sms`), and mobile verification works end-to-end.
 - At least one worker is approved in the Admin portal and Online, so customer requests in their service radius are delivered.
 - Direct request to `/uploads/documents/...` returns `404` (private docs are accessible only via `/api/documents/:id/signed-url` + `/api/documents/:id/file` for the owning worker or admin).
 - Supabase **Authentication → URL Configuration** includes your production `Site URL` and `https://app.yourdomain.com/**` in **Redirect URLs**.

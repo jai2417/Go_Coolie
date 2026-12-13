@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { withTransaction } from '../config/db.js';
 import { cleanStr, httpError, isValidIndianPhone } from '../utils/helpers.js';
 import { sanitizeSyncedUserRow } from './supabasePhone.js';
+import { claimVerifiedPhone } from './phoneAccounts.js';
 
 export const ALLOWED_PHONE_EMAIL_HOSTS = new Set(['user.phone.email']);
 export const MAX_PHONE_EMAIL_RESPONSE_BYTES = 64 * 1024; // 64 KB
@@ -130,6 +131,7 @@ export async function verifyPhoneEmailAndPersist({
   role,
   userId,
   userJsonUrl,
+  fullName = null,
   withTransactionFn = withTransaction,
   fetchFn = fetch,
 }) {
@@ -140,6 +142,7 @@ export async function verifyPhoneEmailAndPersist({
   const profile = await fetchPhoneEmailProfile(userJsonUrl, fetchFn);
   const urlHash = crypto.createHash('sha256').update(profile.safeUrl).digest('hex');
   const table = role === 'worker' ? 'workers' : 'customers';
+  const cleanOptionalName = cleanStr(fullName, 120) || null;
 
   return await withTransactionFn(async (conn) => {
     const [replayRows] = await conn.execute(
@@ -157,17 +160,8 @@ export async function verifyPhoneEmailAndPersist({
       throw httpError(404, 'Account not found or inactive');
     }
 
-    const [dupRows] = await conn.execute(
-      `SELECT id FROM ${table} WHERE phone = ? AND id <> ? LIMIT 1`,
-      [profile.phoneNumber, userId]
-    );
-    if (dupRows.length) {
-      throw httpError(
-        409,
-        'This mobile number is already linked to another account',
-        'PHONE_ALREADY_IN_USE'
-      );
-    }
+    // Verified elsewhere -> 409; an unverified copy on another account is released
+    await claimVerifiedPhone(conn, table, profile.phoneNumber, userId);
 
     await conn.execute(
       `INSERT INTO verified_phone_email_urls (url_hash, role, user_id, country_code, phone)
@@ -180,9 +174,10 @@ export async function verifyPhoneEmailAndPersist({
        SET phone_country_code = ?,
            phone = ?,
            mobile_verified = 1,
-           mobile_verified_at = NOW()
+           mobile_verified_at = NOW(),
+           full_name = COALESCE(?, full_name)
        WHERE id = ?`,
-      [profile.countryCode, profile.phoneNumber, userId]
+      [profile.countryCode, profile.phoneNumber, cleanOptionalName, userId]
     );
 
     const [updatedRows] = await conn.execute(`SELECT * FROM ${table} WHERE id = ? LIMIT 1`, [
@@ -204,6 +199,9 @@ export async function loginOrRegisterWithPhoneEmail({
   role = 'customer',
   userJsonUrl,
   fullName = null,
+  cityArea = null,
+  primaryServiceSlug = null,
+  customProfession = null,
   withTransactionFn = withTransaction,
   fetchFn = fetch,
 }) {
@@ -253,13 +251,32 @@ export async function loginOrRegisterWithPhoneEmail({
       );
     } else {
       isNewUser = true;
-      const [inserted] = await conn.execute(
-        `INSERT INTO ${table}
-           (full_name, phone, phone_country_code, mobile_verified, mobile_verified_at)
-         VALUES (?, ?, ?, 1, NOW())`,
-        [defaultDisplay, profile.phoneNumber, profile.countryCode]
-      );
-      userId = inserted.insertId;
+      if (role === 'worker') {
+        const cleanCity = cleanStr(cityArea, 160) || null;
+        const cleanSlug = cleanStr(primaryServiceSlug, 64)?.toLowerCase() || 'other';
+        const cleanCustom = cleanSlug === 'other' ? cleanStr(customProfession, 120) || null : null;
+        const [inserted] = await conn.execute(
+          `INSERT INTO workers
+             (full_name, phone, phone_country_code, mobile_verified, mobile_verified_at,
+              city_area, primary_service_slug, custom_profession)
+           VALUES (?, ?, ?, 1, NOW(), ?, ?, ?)`,
+          [defaultDisplay, profile.phoneNumber, profile.countryCode, cleanCity, cleanSlug, cleanCustom]
+        );
+        userId = inserted.insertId;
+        await conn.execute(
+          `INSERT IGNORE INTO worker_services (worker_id, service_id, quoted_rate, is_active)
+           SELECT ?, id, 350.00, 1 FROM services WHERE slug = ? LIMIT 1`,
+          [userId, cleanSlug]
+        );
+      } else {
+        const [inserted] = await conn.execute(
+          `INSERT INTO customers
+             (full_name, phone, phone_country_code, mobile_verified, mobile_verified_at)
+           VALUES (?, ?, ?, 1, NOW())`,
+          [defaultDisplay, profile.phoneNumber, profile.countryCode]
+        );
+        userId = inserted.insertId;
+      }
     }
 
     await conn.execute(

@@ -128,7 +128,7 @@ function logOtpProvider() {
     );
   } else if (provider === 'none') {
     console.warn(
-      '[GoCoolie API] Mobile OTP: NOT CONFIGURED — customers/workers cannot verify mobiles. Set ALLOW_DEV_OTP=true for local testing, or configure TWILIO_* / FAST2SMS_API_KEY (see README).'
+      '[GoCoolie API] Mobile OTP: NOT CONFIGURED — set PHONE_EMAIL_CLIENT_ID / VITE_PHONE_EMAIL_CLIENT_ID for Phone.Email, ALLOW_DEV_OTP=true for local testing, or FAST2SMS_API_KEY (see README).'
     );
   } else {
     console.log(`[GoCoolie API] Mobile OTP provider: ${provider}`);

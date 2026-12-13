@@ -10,13 +10,19 @@ export type OtpPurpose = 'register' | 'login' | 'verify_mobile' | 'reset_passwor
 export interface OtpConfig {
   loaded: boolean;
   enabled: boolean;
-  /** twilio_verify | fast2sms | dev | supabase | none */
+  /** fast2sms | dev | supabase | none */
   provider: string;
   handledBy: 'backend' | 'supabase' | 'none';
   label: string;
   otpLength: number;
   resendCooldownSeconds: number;
   devMode: boolean;
+}
+
+export interface PhoneEmailConfig {
+  loaded: boolean;
+  enabled: boolean;
+  clientId: string;
 }
 
 export interface OtpRequestInput {
@@ -48,10 +54,20 @@ export interface VerifiedRegistrationInput {
   custom_profession?: string;
 }
 
+export interface PhoneEmailLoginInput {
+  role: PortalRole;
+  userJsonUrl: string;
+  fullName?: string;
+  city_area?: string;
+  primary_service_slug?: string;
+  custom_profession?: string;
+}
+
 export interface AuthContextValue {
   session: AuthSession | null;
   loading: boolean;
   otpConfig: OtpConfig;
+  phoneEmail: PhoneEmailConfig;
   loginWithEmail: (role: UserRole, email: string, password: string) => Promise<void>;
   registerWithEmail: (input: {
     role: PortalRole;
@@ -69,6 +85,10 @@ export interface AuthContextValue {
   completeVerifiedRegistration: (input: VerifiedRegistrationInput) => Promise<AuthSession>;
   /** Passwordless sign-in with a login OTP */
   loginWithPhoneOtp: (role: PortalRole, phone: string, otp: string) => Promise<AuthSession>;
+  /** Passwordless sign-in or registration via Phone.Email OTP */
+  loginWithPhoneEmail: (
+    input: PhoneEmailLoginInput
+  ) => Promise<AuthSession & { isNewUser?: boolean }>;
   /** Verify or change the signed-in user's mobile number */
   verifyMobileOtp: (
     phone: string,

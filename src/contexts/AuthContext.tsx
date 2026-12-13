@@ -19,6 +19,8 @@ import {
   type OtpConfig,
   type OtpRequestInput,
   type OtpSendResult,
+  type PhoneEmailConfig,
+  type PhoneEmailLoginInput,
   type PortalRole,
   type VerifiedRegistrationInput,
 } from '../hooks/useAuth';
@@ -31,6 +33,10 @@ interface ProvidersResponse {
   otp_length?: number;
   otp_resend_cooldown_seconds?: number;
   otp_dev_mode?: boolean;
+  phone_email?: {
+    enabled?: boolean;
+    clientId?: string;
+  };
 }
 
 interface OtpSendResponse {
@@ -48,6 +54,16 @@ const DEFAULT_OTP_CONFIG: OtpConfig = {
   otpLength: 6,
   resendCooldownSeconds: 30,
   devMode: false,
+};
+
+const ENV_PHONE_EMAIL_CLIENT_ID = (
+  (import.meta.env.VITE_PHONE_EMAIL_CLIENT_ID as string | undefined) || ''
+).trim();
+
+const DEFAULT_PHONE_EMAIL_CONFIG: PhoneEmailConfig = {
+  loaded: Boolean(ENV_PHONE_EMAIL_CLIENT_ID),
+  enabled: Boolean(ENV_PHONE_EMAIL_CLIENT_ID),
+  clientId: ENV_PHONE_EMAIL_CLIENT_ID,
 };
 
 function cleanPhoneOrThrow(phone: string): string {
@@ -70,6 +86,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [session, setSession] = useState<AuthSession | null>(null);
   const [loading, setLoading] = useState(true);
   const [otpConfig, setOtpConfig] = useState<OtpConfig>(DEFAULT_OTP_CONFIG);
+  const [phoneEmail, setPhoneEmail] = useState<PhoneEmailConfig>(DEFAULT_PHONE_EMAIL_CONFIG);
   // Legacy Supabase profile verification uses either `phone_change` (signed-in Supabase user) or `sms`
   const supabaseProfileFlowRef = useRef<'sms' | 'phone_change'>('sms');
 
@@ -118,9 +135,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           resendCooldownSeconds: Number(res.otp_resend_cooldown_seconds ?? 30),
           devMode: Boolean(res.otp_dev_mode),
         });
+        const resolvedPeClientId =
+          ENV_PHONE_EMAIL_CLIENT_ID || String(res.phone_email?.clientId || '').trim();
+        setPhoneEmail({
+          loaded: true,
+          enabled: Boolean(resolvedPeClientId),
+          clientId: resolvedPeClientId,
+        });
       })
       .catch(() => {
-        if (active) setOtpConfig({ ...DEFAULT_OTP_CONFIG, loaded: true });
+        if (active) {
+          setOtpConfig({ ...DEFAULT_OTP_CONFIG, loaded: true });
+          setPhoneEmail((prev) => ({ ...prev, loaded: true }));
+        }
       });
     return () => {
       active = false;
@@ -135,8 +162,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let syncedFromSupabase = false;
       // Handle same-tab Supabase OAuth redirect callback using tab-isolated storage
       if (isSupabaseConfigured && supabase) {
+        const pathRole =
+          typeof window !== 'undefined' && window.location.pathname.includes('/login/worker')
+            ? 'worker'
+            : 'customer';
         const pendingRole =
-          (getTabItem('gocoolie_oauth_role') as 'customer' | 'worker' | null) || 'customer';
+          (getTabItem('gocoolie_oauth_role') as 'customer' | 'worker' | null) || pathRole;
         const { data } = await supabase.auth.getSession();
         if (data.session?.access_token && !getTabItem('gocoolie_token')) {
           try {
@@ -275,7 +306,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   // ---------------------------------------------------------------------------
-  // Mobile OTP (backend providers: Twilio Verify, Fast2SMS, dev mode)
+  // Mobile OTP (backend providers: Fast2SMS, dev mode)
   // ---------------------------------------------------------------------------
 
   const assertOtpReady = useCallback(() => {
@@ -413,6 +444,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return synced;
     },
     [assertOtpCode, assertOtpReady, otpConfig.handledBy, persistSession, supabaseVerifySms]
+  );
+
+  const loginWithPhoneEmail = useCallback(
+    async (input: PhoneEmailLoginInput): Promise<AuthSession & { isNewUser?: boolean }> => {
+      const synced = await apiRequest<AuthSession & { isNewUser?: boolean }>(
+        '/auth/login-phone-email',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            role: input.role,
+            user_json_url: input.userJsonUrl,
+            full_name: input.fullName?.trim() || undefined,
+            city_area: input.city_area?.trim() || undefined,
+            primary_service_slug: input.primary_service_slug?.trim() || undefined,
+            custom_profession: input.custom_profession?.trim() || undefined,
+          }),
+        }
+      );
+      const user = synced.user as CustomerProfile | WorkerProfile;
+      if (!user?.id || !user?.mobile_verified || !user?.phone) {
+        throw new Error('Could not verify your mobile number with Phone.Email. Please retry.');
+      }
+      persistSession(synced);
+      return synced;
+    },
+    [persistSession]
   );
 
   const verifyMobileOtp = useCallback(
@@ -594,11 +651,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         session,
         loading,
         otpConfig,
+        phoneEmail,
         loginWithEmail,
         registerWithEmail,
         requestOtp,
         completeVerifiedRegistration,
         loginWithPhoneOtp,
+        loginWithPhoneEmail,
         verifyMobileOtp,
         resetPasswordWithPhoneOtp,
         loginWithGoogle,

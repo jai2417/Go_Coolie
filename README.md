@@ -68,12 +68,12 @@ How it is protected:
 
 | Setting | Use |
 | --- | --- |
+| `VITE_PHONE_EMAIL_CLIENT_ID` / `PHONE_EMAIL_CLIENT_ID` | Mobile number OTP verification via **Phone.Email** (`https://www.phone.email/docs`, Client ID from `https://admin.phone.email`). |
 | `ALLOW_DEV_OTP=true` | Local development. No SMS is sent; the code is printed in the backend console and shown in a yellow "Development mode" box in the app. Refused when `NODE_ENV=production`. |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` | Real SMS through **Twilio Verify** (create a Verify Service in the Twilio Console; keep its code length equal to `OTP_LENGTH`, default 6). |
 | `FAST2SMS_API_KEY` | Real SMS through the **Fast2SMS** OTP route (India). |
-| `OTP_PROVIDER=supabase` | Keep the older browser-side Supabase phone OTP flow (Twilio configured inside the Supabase Dashboard). |
+| `OTP_PROVIDER=supabase` | Keep the older browser-side Supabase phone OTP flow. |
 
-Set `OTP_PROVIDER` (`twilio_verify`, `fast2sms`, `dev`, `supabase`) to force one; otherwise the first configured option is used in the order shown. Changes to `.env` need an API restart.
+Set `OTP_PROVIDER` (`fast2sms`, `dev`, `supabase`) to force one for `/api/otp/*`; otherwise the first configured option is used in the order shown. Changes to `.env` need an API restart.
 
 ## How Customer Requests Reach Workers
 

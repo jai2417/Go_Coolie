@@ -97,7 +97,7 @@ async function ensureOtpSchema() {
      LIMIT 1`
   );
   if (codeHashCol[0]?.is_nullable === 'NO') {
-    // Twilio Verify keeps the code on Twilio's side, so the hash is filled in only after approval
+    // Providers without a pre-send code hash populate code_hash only after verification
     await query('ALTER TABLE otp_challenges MODIFY COLUMN code_hash VARCHAR(64) NULL');
     console.log('[Schema] otp_challenges.code_hash is now nullable');
   }

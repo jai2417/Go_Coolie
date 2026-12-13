@@ -20,13 +20,12 @@ const KNOWN_DEV_SECRETS = new Set([
 
 /**
  * Phone OTP providers:
- *  - twilio_verify: backend calls Twilio Verify directly (Twilio generates, sends & checks the code)
- *  - fast2sms:      backend generates the code, stores only its HMAC hash, sends it via Fast2SMS OTP route
- *  - dev:           local development only — code is printed in the backend console and returned to the UI
- *  - supabase:      legacy flow where the browser talks to Supabase Auth phone OTP (Twilio inside Supabase)
- *  - none:          phone OTP disabled (no provider configured)
+ *  - fast2sms: backend generates the code, stores only its HMAC hash, sends it via Fast2SMS OTP route
+ *  - dev:      local development only — code is printed in the backend console and returned to the UI
+ *  - supabase: legacy flow where the browser talks to Supabase Auth phone OTP
+ *  - none:     phone OTP disabled (no provider configured)
  */
-export const OTP_PROVIDERS = ['twilio_verify', 'fast2sms', 'dev', 'supabase', 'none'];
+export const OTP_PROVIDERS = ['fast2sms', 'dev', 'supabase', 'none'];
 
 const PLACEHOLDER_PATTERN = /your-project-ref|your-supabase-anon-key|^replace_with|^your[_-]/i;
 
@@ -46,14 +45,6 @@ function clampInt(raw, min, max, fallback) {
   return Math.min(max, Math.max(min, Math.round(n)));
 }
 
-function hasTwilioVerifyConfig(rawEnv) {
-  return (
-    isConfiguredValue(rawEnv.TWILIO_ACCOUNT_SID) &&
-    isConfiguredValue(rawEnv.TWILIO_AUTH_TOKEN) &&
-    isConfiguredValue(rawEnv.TWILIO_VERIFY_SERVICE_SID)
-  );
-}
-
 function hasSupabaseConfig(rawEnv) {
   return (
     isConfiguredValue(rawEnv.SUPABASE_URL || rawEnv.VITE_SUPABASE_URL) &&
@@ -71,7 +62,6 @@ export function resolveOtpProvider(rawEnv = process.env) {
   if (explicit) {
     return explicit === 'console' ? 'dev' : explicit;
   }
-  if (hasTwilioVerifyConfig(rawEnv)) return 'twilio_verify';
   if (isConfiguredValue(rawEnv.FAST2SMS_API_KEY)) return 'fast2sms';
   if (!isProd && isTruthyFlag(rawEnv.ALLOW_DEV_OTP)) return 'dev';
   if (hasSupabaseConfig(rawEnv)) return 'supabase';
@@ -135,11 +125,6 @@ export function validateEnvConfig(rawEnv = process.env) {
   if (!OTP_PROVIDERS.includes(otpProvider)) {
     errors.push(`OTP_PROVIDER must be one of: ${OTP_PROVIDERS.join(', ')} (got "${otpProvider}")`);
   }
-  if (otpProvider === 'twilio_verify' && !hasTwilioVerifyConfig(rawEnv)) {
-    errors.push(
-      'OTP_PROVIDER=twilio_verify requires TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_VERIFY_SERVICE_SID'
-    );
-  }
   if (otpProvider === 'fast2sms' && !isConfiguredValue(rawEnv.FAST2SMS_API_KEY)) {
     errors.push('OTP_PROVIDER=fast2sms requires FAST2SMS_API_KEY');
   }
@@ -195,13 +180,6 @@ export function buildEnv(rawEnv = process.env) {
       // Codes are stored only as HMAC hashes keyed with this secret
       secret: rawEnv.OTP_SECRET || jwtSecret,
     },
-    twilio: {
-      accountSid: isConfiguredValue(rawEnv.TWILIO_ACCOUNT_SID) ? rawEnv.TWILIO_ACCOUNT_SID.trim() : '',
-      authToken: isConfiguredValue(rawEnv.TWILIO_AUTH_TOKEN) ? rawEnv.TWILIO_AUTH_TOKEN.trim() : '',
-      verifyServiceSid: isConfiguredValue(rawEnv.TWILIO_VERIFY_SERVICE_SID)
-        ? rawEnv.TWILIO_VERIFY_SERVICE_SID.trim()
-        : '',
-    },
     fast2sms: {
       apiKey: isConfiguredValue(rawEnv.FAST2SMS_API_KEY) ? rawEnv.FAST2SMS_API_KEY.trim() : '',
     },
@@ -224,7 +202,9 @@ export function buildEnv(rawEnv = process.env) {
       otpLength,
     },
     phoneEmail: {
-      clientId: rawEnv.PHONE_EMAIL_CLIENT_ID || rawEnv.VITE_PHONE_EMAIL_CLIENT_ID || '',
+      clientId: isConfiguredValue(rawEnv.PHONE_EMAIL_CLIENT_ID || rawEnv.VITE_PHONE_EMAIL_CLIENT_ID)
+        ? String(rawEnv.PHONE_EMAIL_CLIENT_ID || rawEnv.VITE_PHONE_EMAIL_CLIENT_ID).trim()
+        : '',
     },
     razorpay: {
       keyId: rawEnv.RAZORPAY_KEY_ID || '',

@@ -13,7 +13,7 @@ interface OtpVerificationCardProps {
   errorMessage?: string | null;
   successMessage?: string | null;
   submitLabel?: string;
-  /** Short provider label shown in the header badge, e.g. "SMS via Twilio Verify" */
+  /** Short provider label shown in the header badge, e.g. "SMS via Fast2SMS" */
   providerLabel?: string;
   /** Development mode only: the code the API generated (no SMS was sent) */
   devOtp?: string | null;

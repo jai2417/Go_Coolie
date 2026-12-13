@@ -1,14 +1,15 @@
 import React, { useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Loader2, LogOut, ShieldAlert, Smartphone } from 'lucide-react';
+import { CheckCircle2, Loader2, LogOut, ShieldAlert, Smartphone } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import { isValidIndianMobile, normalizeIndianPhoneDigits } from '../lib/phone';
 import { OtpVerificationCard } from '../components/OtpVerificationCard';
+import { PhoneEmailButton, type PhoneEmailStatus } from '../components/PhoneEmailButton';
 import type { CustomerProfile, WorkerProfile } from '../types';
 
 export const VerifyMobilePage: React.FC = () => {
-  const { session, otpConfig, requestOtp, verifyMobileOtp, logout } = useAuth();
+  const { session, otpConfig, phoneEmail, requestOtp, verifyMobileOtp, logout } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
 
@@ -22,6 +23,7 @@ export const VerifyMobilePage: React.FC = () => {
   const [resendAfter, setResendAfter] = useState(otpConfig.resendCooldownSeconds);
   const [sending, setSending] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [peStatus, setPeStatus] = useState<PhoneEmailStatus>('not_verified');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const inFlightRef = useRef(false);
@@ -48,7 +50,8 @@ export const VerifyMobilePage: React.FC = () => {
   }
 
   const cleanPhone = normalizeIndianPhoneDigits(phone);
-  const providerReady = !otpConfig.loaded || otpConfig.enabled;
+  const usePhoneEmail = Boolean(phoneEmail.enabled && phoneEmail.clientId);
+  const providerReady = usePhoneEmail || !otpConfig.loaded || otpConfig.enabled;
 
   async function handleRequestOtp(e?: React.FormEvent) {
     if (e) e.preventDefault();
@@ -182,79 +185,165 @@ export const VerifyMobilePage: React.FC = () => {
               </p>
             </div>
 
-            {!providerReady && (
+            {!providerReady && phoneEmail.loaded && (
               <div className="p-3 rounded-[12px] bg-terra-light border border-terra/30 text-terra text-xs font-semibold flex items-start gap-2">
                 <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
                   Mobile OTP is not configured on this server yet, so verification is temporarily
                   unavailable.
                   {import.meta.env.DEV &&
-                    ' (Developer: set ALLOW_DEV_OTP=true in backend/.env for local testing, or configure an SMS provider — see README.)'}
+                    ' (Developer: set VITE_PHONE_EMAIL_CLIENT_ID or ALLOW_DEV_OTP=true in .env — see README.)'}
                 </span>
               </div>
             )}
 
-            <form onSubmit={handleRequestOtp} className="space-y-4">
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
-                  Full Name *
-                </label>
-                <input
-                  required
-                  className="gc-input"
-                  placeholder={role === 'worker' ? 'Rajesh Kumar' : 'Ravi Shankar'}
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
-                  Mobile Number * (10 digits)
-                </label>
-                <div className="flex gap-2.5">
-                  <div className="bg-white border border-border rounded-[12px] px-3.5 py-3 text-sm font-semibold text-charcoal shrink-0 flex items-center">
-                    🇮🇳 +91
-                  </div>
+            {usePhoneEmail ? (
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
+                    Full Name *
+                  </label>
                   <input
-                    type="tel"
-                    inputMode="numeric"
-                    maxLength={10}
                     required
                     className="gc-input"
-                    placeholder="9876543210"
-                    value={cleanPhone}
+                    placeholder={role === 'worker' ? 'Rajesh Kumar' : 'Ravi Shankar'}
+                    value={fullName}
                     onChange={(e) => {
                       setErrorMsg(null);
-                      setPhone(e.target.value.replace(/\D/g, '').slice(0, 10));
+                      setFullName(e.target.value);
                     }}
                   />
                 </div>
-              </div>
 
-              {errorMsg && (
-                <div
-                  role="alert"
-                  className="p-3 rounded-[12px] bg-terra-light border border-terra/30 text-terra text-xs font-semibold flex items-start gap-2"
-                >
-                  <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{errorMsg}</span>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={sending || !providerReady || !otpConfig.loaded}
-                className="gc-btn-gold w-full py-3.5 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-60"
-              >
-                {sending ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Smartphone className="w-4 h-4" />
+                {peStatus === 'in_progress' && (
+                  <div
+                    role="status"
+                    className="p-3 rounded-[12px] bg-gold-light border border-gold-medium text-walnut text-xs font-semibold flex items-center gap-2"
+                  >
+                    <Loader2 className="w-4 h-4 animate-spin text-gold shrink-0" />
+                    <span>Confirming verified mobile number with Go Coolie...</span>
+                  </div>
                 )}
-                <span>{sending ? 'Sending OTP...' : 'Send Verification OTP'}</span>
-              </button>
-            </form>
+
+                {successMsg && (
+                  <div
+                    role="status"
+                    className="p-3 rounded-[12px] bg-sage-light border border-sage text-sage-d text-xs font-semibold flex items-center gap-2"
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{successMsg}</span>
+                  </div>
+                )}
+
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-[12px] bg-terra-light border border-terra/30 text-terra text-xs font-semibold flex items-start gap-2"
+                  >
+                    <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
+
+                <PhoneEmailButton
+                  clientId={phoneEmail.clientId}
+                  mode="verify"
+                  variant="button"
+                  fullWidth
+                  fullName={fullName.trim()}
+                  disabled={!fullName.trim()}
+                  buttonLabel={peStatus === 'failed' ? 'Retry Verification' : 'Verify Mobile with OTP'}
+                  buttonClassName="gc-btn-gold w-full py-3.5 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                  onStatusChange={(nextStatus) => {
+                    setPeStatus(nextStatus);
+                    if (nextStatus === 'in_progress') {
+                      setErrorMsg(null);
+                      setSuccessMsg(null);
+                    }
+                  }}
+                  onErrorMessage={(msg) => setErrorMsg(msg)}
+                  onVerified={(updatedUser) => {
+                    setSuccessMsg('Mobile number verified and profile saved!');
+                    if (role === 'worker') {
+                      const w = updatedUser as WorkerProfile;
+                      navigate(w.city_area?.trim() ? '/worker/dashboard' : '/worker/onboarding', {
+                        replace: true,
+                      });
+                    } else {
+                      navigate('/customer/home', { replace: true });
+                    }
+                  }}
+                />
+
+                {!fullName.trim() && (
+                  <p className="text-[11px] text-mid text-center">
+                    Enter your full name above to enable mobile verification.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <form onSubmit={handleRequestOtp} className="space-y-4">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
+                    Full Name *
+                  </label>
+                  <input
+                    required
+                    className="gc-input"
+                    placeholder={role === 'worker' ? 'Rajesh Kumar' : 'Ravi Shankar'}
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
+                    Mobile Number * (10 digits)
+                  </label>
+                  <div className="flex gap-2.5">
+                    <div className="bg-white border border-border rounded-[12px] px-3.5 py-3 text-sm font-semibold text-charcoal shrink-0 flex items-center">
+                      🇮🇳 +91
+                    </div>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      required
+                      className="gc-input"
+                      placeholder="9876543210"
+                      value={cleanPhone}
+                      onChange={(e) => {
+                        setErrorMsg(null);
+                        setPhone(e.target.value.replace(/\D/g, '').slice(0, 10));
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-[12px] bg-terra-light border border-terra/30 text-terra text-xs font-semibold flex items-start gap-2"
+                  >
+                    <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={sending || !providerReady || !otpConfig.loaded}
+                  className="gc-btn-gold w-full py-3.5 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  {sending ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Smartphone className="w-4 h-4" />
+                  )}
+                  <span>{sending ? 'Sending OTP...' : 'Send Verification OTP'}</span>
+                </button>
+              </form>
+            )}
           </div>
         )}
       </div>

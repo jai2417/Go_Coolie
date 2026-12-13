@@ -379,7 +379,7 @@ CREATE TABLE IF NOT EXISTS notifications (
 
 -- 17. Mobile OTP Challenges (purpose-bound, HMAC-hashed codes, rate limits, expiry, single-use)
 --     purpose: register | login | verify_mobile | reset_password
---     code_hash is NULL for Twilio Verify until the code is approved (Twilio holds the code)
+--     code_hash may be NULL until verified for external verification providers
 CREATE TABLE IF NOT EXISTS otp_challenges (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   purpose VARCHAR(32) NOT NULL DEFAULT 'login',

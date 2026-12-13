@@ -27,7 +27,7 @@ export function sanitizeSyncedUserRow(row, role) {
 }
 
 /**
- * Synchronize a verified Supabase Auth session (Google OAuth, Email, or Phone OTP via Twilio Verify)
+ * Synchronize a verified Supabase Auth session (Google OAuth, Email, or Phone OTP)
  * with the corresponding MySQL customer or worker row without creating duplicates.
  */
 export async function syncSupabaseUserProfile({
@@ -369,7 +369,7 @@ export async function registerVerifiedAccountWithSupabasePhone({
 }
 
 /**
- * Reset password in MySQL using a verified Supabase Auth Phone OTP session (Twilio Verify).
+ * Reset password in MySQL using a verified Supabase Auth Phone OTP session.
  */
 export async function resetPasswordWithSupabasePhone({
   role = 'customer',

@@ -70,11 +70,11 @@ export function mapSupabasePhoneError(err: unknown): string {
   ) {
     return 'Invalid OTP code. Please double-check the digits and try again.';
   }
-  if (lower.includes('572002') || lower.includes('verified recipient') || lower.includes('twilio trial')) {
-    return 'SMS delivery blocked by Twilio Trial configuration: configure a Twilio Verify Service SID (upgraded Twilio account / India SMS permissions) or verify this destination number in Twilio Console. Verification cannot proceed until OTP is delivered.';
+  if (lower.includes('572002') || lower.includes('verified recipient')) {
+    return 'SMS delivery is restricted by the configured SMS provider. Verification cannot proceed until OTP is delivered.';
   }
   if (lower.includes('sms_send_failed') || lower.includes('error sending confirmation otp')) {
-    return 'Unable to deliver OTP via SMS provider (Twilio Verify). Please verify Twilio configuration in Supabase Auth and try again.';
+    return 'Unable to deliver OTP via the SMS provider. Please try again.';
   }
   if (lower.includes('rate limit') || lower.includes('too many') || lower.includes('over_sms') || lower.includes('security purposes')) {
     const secMatch = msg.match(/(\d+)\s*seconds?/i);
@@ -87,7 +87,7 @@ export function mapSupabasePhoneError(err: unknown): string {
     return 'This mobile number is already registered with another account.';
   }
   if (lower.includes('phone provider') || lower.includes('unsupported phone') || lower.includes('not configured') || lower.includes('phone_provider_disabled')) {
-    return 'Phone OTP service (Twilio Verify) is not enabled or configured in Supabase Auth.';
+    return 'Phone OTP service is not enabled or configured.';
   }
   if (lower.includes('session_not_found') || lower.includes('refresh_token') || lower.includes('jwt expired')) {
     return 'Your authentication session has expired. Please sign in or request a new OTP.';
