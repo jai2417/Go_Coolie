@@ -58,7 +58,7 @@ export const WorkerOnboardingPage: React.FC = () => {
         setServices(sRes.services);
         setDocs(wRes.documents);
         setWorkerProfile(wRes.worker);
-        setAvailableNow(Boolean(wRes.worker.is_available && wRes.worker.mobile_verified));
+        setAvailableNow(Boolean(wRes.worker.is_available));
         setFullName(wRes.worker.full_name || '');
         setPhone(wRes.worker.phone || '');
         setCityArea(wRes.worker.city_area || '');
@@ -110,7 +110,7 @@ export const WorkerOnboardingPage: React.FC = () => {
           upi_id: upiId.trim() || null,
         }),
       });
-      if (availableNow && res.worker.mobile_verified) {
+      if (availableNow) {
         await apiRequest('/workers/availability', {
           method: 'PATCH',
           body: JSON.stringify({ is_available: true }),
@@ -470,15 +470,12 @@ export const WorkerOnboardingPage: React.FC = () => {
             <div>
               <div className="text-xs font-bold text-charcoal">Available for jobs now</div>
               <div className="text-[11px] text-mid">
-                {workerProfile?.mobile_verified
-                  ? 'Toggle availability anytime from dashboard'
-                  : 'Verify your mobile number in Step 1 before going online'}
+                Toggle availability anytime from dashboard
               </div>
             </div>
             <input
               type="checkbox"
-              disabled={!workerProfile?.mobile_verified}
-              checked={availableNow && Boolean(workerProfile?.mobile_verified)}
+              checked={availableNow}
               onChange={(e) => setAvailableNow(e.target.checked)}
               className="w-5 h-5 accent-sage disabled:opacity-50"
             />

@@ -204,6 +204,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [persistSession]
   );
 
+  const registerWithEmail = useCallback(
+    async (input: {
+      role: PortalRole;
+      full_name: string;
+      email: string;
+      password: string;
+      phone?: string;
+      city_area?: string;
+      primary_service_slug?: string;
+      custom_profession?: string;
+    }) => {
+      const created = await apiRequest<AuthSession>('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ ...input, email: input.email.trim().toLowerCase() }),
+      });
+      persistSession(created);
+      return created;
+    },
+    [persistSession]
+  );
+
   // ---------------------------------------------------------------------------
   // Legacy Supabase Auth phone OTP (used only when the API reports provider "supabase")
   // ---------------------------------------------------------------------------
@@ -476,14 +497,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
     }
     setTabItem('gocoolie_oauth_role', role);
+    persistSession(null);
+    await supabase.auth.signOut().catch(() => undefined);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
         redirectTo: `${window.location.origin}/login/${role}`,
+        queryParams: { prompt: 'select_account' },
       },
     });
     if (error) throw new Error(error.message);
-  }, []);
+  }, [persistSession]);
 
   const changePassword = useCallback(
     async (currentPassword: string, newPassword: string) => {
@@ -571,6 +595,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loading,
         otpConfig,
         loginWithEmail,
+        registerWithEmail,
         requestOtp,
         completeVerifiedRegistration,
         loginWithPhoneOtp,

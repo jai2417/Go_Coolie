@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { LocateFixed, Search } from 'lucide-react';
-import { apiRequest, ApiError } from '../../services/api';
+import { apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
 import type {
@@ -131,26 +131,6 @@ export const ServiceRequestPage: React.FC = () => {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    const saveDraftAndRedirect = (msg: string) => {
-      try {
-        sessionStorage.setItem(
-          'gocoolie_draft_request',
-          JSON.stringify({ serviceSlug, customService, problem, notes, address })
-        );
-      } catch {
-        // ignore storage quota errors
-      }
-      toast(msg, 'warning');
-      navigate('/customer/profile?reason=mobile_verification_required');
-    };
-
-    if (!customer?.phone || !/^[6-9]\d{9}$/.test(customer.phone) || !customer?.mobile_verified) {
-      saveDraftAndRedirect(
-        'Please verify your mobile number via OTP in Profile before submitting a booking.'
-      );
-      return;
-    }
-
     setSearchingStage(1);
     try {
       const bookingPromise = apiRequest<{ booking: Booking; dispatch?: BookingDispatchResult }>('/bookings', {
@@ -191,22 +171,6 @@ export const ServiceRequestPage: React.FC = () => {
       navigate(`/customer/bookings/${res.booking.id}`);
     } catch (err) {
       setSearchingStage(0);
-      if (
-        err instanceof ApiError &&
-        (err.code === 'PHONE_REQUIRED' || err.code === 'MOBILE_VERIFICATION_REQUIRED')
-      ) {
-        try {
-          sessionStorage.setItem(
-            'gocoolie_draft_request',
-            JSON.stringify({ serviceSlug, customService, problem, notes, address })
-          );
-        } catch {
-          // ignore
-        }
-        toast(err.message, 'warning');
-        navigate('/customer/profile?reason=mobile_verification_required');
-        return;
-      }
       toast(err instanceof Error ? err.message : 'Failed to submit request', 'error');
     }
   }

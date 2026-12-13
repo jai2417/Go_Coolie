@@ -44,7 +44,7 @@ router.get(
              s.name AS service_name, s.icon AS service_icon
       FROM workers w
       LEFT JOIN services s ON s.slug = w.primary_service_slug
-      WHERE w.is_active = 1 AND w.is_available = 1 AND w.verification_status = 'APPROVED' AND w.mobile_verified = 1
+      WHERE w.is_active = 1 AND w.is_available = 1 AND w.verification_status = 'APPROVED'
     `;
     const params = [];
 
@@ -94,7 +94,7 @@ router.get(
               w.trust_points, s.name AS service_name, s.icon AS service_icon
        FROM workers w
        LEFT JOIN services s ON s.slug = w.primary_service_slug
-       WHERE w.id = ? AND w.is_active = 1 AND w.verification_status = 'APPROVED' AND w.mobile_verified = 1`,
+       WHERE w.id = ? AND w.is_active = 1 AND w.verification_status = 'APPROVED'`,
       [workerId]
     );
     if (!rows.length) throw httpError(404, 'Worker not found');
@@ -206,20 +206,11 @@ router.put(
     const primarySlug = cleanStr(primary_service_slug, 64) || 'other';
 
     const existingRows = await query(
-      'SELECT phone, mobile_verified FROM workers WHERE id = ? LIMIT 1',
+      'SELECT phone FROM workers WHERE id = ? LIMIT 1',
       [req.user.id]
     );
     const currentPhone = existingRows[0]?.phone || null;
-    const isCurrentlyVerified = Boolean(existingRows[0]?.mobile_verified);
     const phoneChanged = Boolean(cleanPhone && cleanPhone !== currentPhone);
-
-    if (isCurrentlyVerified && phoneChanged) {
-      throw httpError(
-        409,
-        'Your verified mobile number cannot be overwritten directly. Please verify the new number via OTP.',
-        'VERIFIED_PHONE_LOCKED'
-      );
-    }
 
     await query(
       `UPDATE workers
@@ -289,24 +280,6 @@ router.patch(
   '/availability',
   asyncHandler(async (req, res) => {
     const isAvailable = req.body?.is_available ? 1 : 0;
-    if (isAvailable) {
-      const wRows = await query(
-        'SELECT phone, mobile_verified FROM workers WHERE id = ? LIMIT 1',
-        [req.user.id]
-      );
-      if (
-        !wRows.length ||
-        !wRows[0].phone ||
-        !isValidIndianPhone(wRows[0].phone) ||
-        !wRows[0].mobile_verified
-      ) {
-        throw httpError(
-          403,
-          'Please verify your mobile number via OTP before going online to receive service requests.',
-          'MOBILE_VERIFICATION_REQUIRED'
-        );
-      }
-    }
     await query('UPDATE workers SET is_available = ? WHERE id = ?', [isAvailable, req.user.id]);
     res.json({ is_available: Boolean(isAvailable) });
   })

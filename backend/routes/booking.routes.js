@@ -226,24 +226,17 @@ async function getFullBooking(bookingId, viewerRole = null) {
   );
 }
 
-// POST /api/bookings — Customer creates a service request (MANDATORY: verified customer mobile number!)
+// POST /api/bookings — Customer creates a service request
 router.post(
   '/',
   requireAuth('customer'),
   asyncHandler(async (req, res) => {
     const custRows = await query(
-      'SELECT id, full_name, phone, mobile_verified FROM customers WHERE id = ?',
+      'SELECT id, full_name, phone FROM customers WHERE id = ?',
       [req.user.id]
     );
     if (!custRows.length) throw httpError(404, 'Customer account not found');
 
-    if (!custRows[0].phone || !isValidIndianPhone(custRows[0].phone) || !custRows[0].mobile_verified) {
-      throw httpError(
-        403,
-        'Mobile number verification is required before submitting a service request. Please verify your mobile in Profile.',
-        'MOBILE_VERIFICATION_REQUIRED'
-      );
-    }
 
     const {
       service_slug,
@@ -276,14 +269,13 @@ router.post(
     let selectedWorkerRate = null;
     if (worker_id != null && worker_id !== '') {
       const wRows = await query(
-        'SELECT id, hourly_rate, is_active, verification_status, mobile_verified FROM workers WHERE id = ? LIMIT 1',
+        'SELECT id, hourly_rate, is_active, verification_status FROM workers WHERE id = ? LIMIT 1',
         [Number(worker_id)]
       );
       if (
         !wRows.length ||
         !wRows[0].is_active ||
-        wRows[0].verification_status !== 'APPROVED' ||
-        !wRows[0].mobile_verified
+        wRows[0].verification_status !== 'APPROVED'
       ) {
         throw httpError(404, 'Selected worker is not verified or available');
       }
@@ -564,16 +556,15 @@ router.post(
     if (Number.isNaN(estTotal) || estTotal <= 0) throw httpError(400, 'Valid estimated total is required');
 
     const wRows = await query(
-      'SELECT full_name, is_active, verification_status, mobile_verified FROM workers WHERE id = ? LIMIT 1',
+      'SELECT full_name, is_active, verification_status FROM workers WHERE id = ? LIMIT 1',
       [req.user.id]
     );
     if (
       !wRows.length ||
       !wRows[0].is_active ||
-      wRows[0].verification_status !== 'APPROVED' ||
-      !wRows[0].mobile_verified
+      wRows[0].verification_status !== 'APPROVED'
     ) {
-      throw httpError(403, 'Only mobile-verified and admin-approved workers can submit quotations');
+      throw httpError(403, 'Only active and admin-approved workers can submit quotations');
     }
 
     const bRows = await query('SELECT * FROM bookings WHERE id = ?', [bookingId]);
@@ -737,18 +728,17 @@ router.patch(
       }
 
       const [wRows] = await conn.execute(
-        'SELECT full_name, hourly_rate, is_active, verification_status, mobile_verified FROM workers WHERE id = ? FOR UPDATE',
+        'SELECT full_name, hourly_rate, is_active, verification_status FROM workers WHERE id = ? FOR UPDATE',
         [req.user.id]
       );
       if (
         !wRows.length ||
         !wRows[0].is_active ||
-        wRows[0].verification_status !== 'APPROVED' ||
-        !wRows[0].mobile_verified
+        wRows[0].verification_status !== 'APPROVED'
       ) {
         throw httpError(
           403,
-          'Only mobile-verified and admin-approved workers can accept bookings',
+          'Only active and admin-approved workers can accept bookings',
           'WORKER_NOT_APPROVED'
         );
       }
@@ -1193,18 +1183,17 @@ router.patch(
       }
 
       const [wRows] = await conn.execute(
-        'SELECT full_name, hourly_rate, is_active, verification_status, mobile_verified FROM workers WHERE id = ? FOR UPDATE',
+        'SELECT full_name, hourly_rate, is_active, verification_status FROM workers WHERE id = ? FOR UPDATE',
         [req.user.id]
       );
       if (
         !wRows.length ||
         !wRows[0].is_active ||
-        wRows[0].verification_status !== 'APPROVED' ||
-        !wRows[0].mobile_verified
+        wRows[0].verification_status !== 'APPROVED'
       ) {
         throw httpError(
           403,
-          'Only mobile-verified and admin-approved workers can complete bookings',
+          'Only active and admin-approved workers can complete bookings',
           'WORKER_NOT_APPROVED'
         );
       }

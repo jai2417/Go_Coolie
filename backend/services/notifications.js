@@ -30,7 +30,7 @@ export async function createNotification(
 }
 
 /**
- * Notify every eligible worker (online, approved, mobile-verified, matching service, inside
+ * Notify every eligible worker (online, approved, matching service, inside
  * their service radius) about a broadcast booking request. Returns the number notified.
  */
 export async function notifyEligibleWorkersForBroadcast(

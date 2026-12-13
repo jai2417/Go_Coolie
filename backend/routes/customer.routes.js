@@ -67,20 +67,11 @@ router.put(
     }
 
     const existingRows = await query(
-      'SELECT phone, mobile_verified FROM customers WHERE id = ? LIMIT 1',
+      'SELECT phone FROM customers WHERE id = ? LIMIT 1',
       [req.user.id]
     );
     const currentPhone = existingRows[0]?.phone || null;
-    const isCurrentlyVerified = Boolean(existingRows[0]?.mobile_verified);
     const phoneChanged = Boolean(cleanPhone && cleanPhone !== currentPhone);
-
-    if (isCurrentlyVerified && phoneChanged) {
-      throw httpError(
-        409,
-        'Your verified mobile number cannot be overwritten directly. Please verify the new number via OTP.',
-        'VERIFIED_PHONE_LOCKED'
-      );
-    }
 
     await query(
       `UPDATE customers

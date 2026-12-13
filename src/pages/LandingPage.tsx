@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
-import type { CustomerProfile, WorkerProfile } from '../types';
+import type { WorkerProfile } from '../types';
 
 export const LandingPage: React.FC = () => {
   const { session, loading } = useAuth();
@@ -17,12 +17,8 @@ export const LandingPage: React.FC = () => {
 
   if (!loading && session) {
     if (session.role === 'admin') return <Navigate to="/admin/dashboard" replace />;
-    const prof = session.user as CustomerProfile | WorkerProfile;
-    if (!prof?.mobile_verified || !prof?.phone) {
-      return <Navigate to="/verify-mobile" replace />;
-    }
     if (session.role === 'worker') {
-      const w = prof as WorkerProfile;
+      const w = session.user as WorkerProfile;
       return <Navigate to={w.city_area?.trim() ? '/worker/dashboard' : '/worker/onboarding'} replace />;
     }
     return <Navigate to="/customer/home" replace />;

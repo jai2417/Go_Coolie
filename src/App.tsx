@@ -4,12 +4,11 @@ import { AuthProvider } from './contexts/AuthContext';
 import { useAuth } from './hooks/useAuth';
 import { ToastProvider } from './contexts/ToastContext';
 import { AuthLoadingOverlay } from './components/AuthLoadingOverlay';
-import type { CustomerProfile, UserRole, WorkerProfile } from './types';
+import type { UserRole, WorkerProfile } from './types';
 
 import { LandingPage } from './pages/LandingPage';
 import { AuthPage } from './pages/AuthPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
-import { VerifyMobilePage } from './pages/VerifyMobilePage';
 import { AdminLoginPage } from './pages/admin/AdminLoginPage';
 
 import { CustomerLayout } from './pages/customer/CustomerLayout';
@@ -45,22 +44,10 @@ const RequireRole: React.FC<{ role: UserRole; children: React.ReactNode }> = ({
   }
   if (session.role !== role) {
     if (session.role === 'worker') {
-      const w = session.user as WorkerProfile;
-      if (!w?.mobile_verified || !w?.phone) return <Navigate to="/verify-mobile" replace />;
       return <Navigate to="/worker/dashboard" replace />;
     }
     if (session.role === 'admin') return <Navigate to="/admin/dashboard" replace />;
-    const c = session.user as CustomerProfile;
-    if (!c?.mobile_verified || !c?.phone) return <Navigate to="/verify-mobile" replace />;
     return <Navigate to="/customer/home" replace />;
-  }
-
-  // Mandatory centralized Phone OTP verification gate for customers & workers
-  if (role === 'customer' || role === 'worker') {
-    const profile = session.user as CustomerProfile | WorkerProfile;
-    if (!profile?.mobile_verified || !profile?.phone) {
-      return <Navigate to="/verify-mobile" replace />;
-    }
   }
 
   return <>{children}</>;
@@ -85,7 +72,6 @@ export const App: React.FC = () => {
             <Route path="/login" element={<AuthPage />} />
             <Route path="/login/customer" element={<AuthPage fixedRole="customer" />} />
             <Route path="/login/worker" element={<AuthPage fixedRole="worker" />} />
-            <Route path="/verify-mobile" element={<VerifyMobilePage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/admin/login" element={<AdminLoginPage />} />
 

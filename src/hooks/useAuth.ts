@@ -53,6 +53,16 @@ export interface AuthContextValue {
   loading: boolean;
   otpConfig: OtpConfig;
   loginWithEmail: (role: UserRole, email: string, password: string) => Promise<void>;
+  registerWithEmail: (input: {
+    role: PortalRole;
+    full_name: string;
+    email: string;
+    password: string;
+    phone?: string;
+    city_area?: string;
+    primary_service_slug?: string;
+    custom_profession?: string;
+  }) => Promise<AuthSession>;
   /** Send an OTP SMS (or a dev-mode code) for the given purpose */
   requestOtp: (input: OtpRequestInput) => Promise<OtpSendResult>;
   /** Create an account after the sign-up OTP is verified */

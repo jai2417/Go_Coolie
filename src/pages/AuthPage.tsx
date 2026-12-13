@@ -43,6 +43,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
     loading: authLoading,
     otpConfig,
     loginWithEmail,
+    registerWithEmail,
     requestOtp,
     completeVerifiedRegistration,
     loginWithPhoneOtp,
@@ -53,14 +54,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
   const { toast } = useToast();
   const navigate = useNavigate();
 
-  const [authTab, setAuthTab] = useState<'phone' | 'email'>(() =>
-    initialMode === 'register' ? 'phone' : 'email'
-  );
+  const [authTab] = useState<'phone' | 'email'>('email');
   const [emailModeOverride, setEmailModeOverride] = useState<'login' | 'register' | null>(null);
   const emailMode = emailModeOverride ?? initialMode;
   const setEmailMode = setEmailModeOverride;
   const [forgotMode, setForgotMode] = useState(false);
-  const [forgotChannel, setForgotChannel] = useState<'email' | 'mobile'>('email');
+  const forgotChannel = 'email';
 
   // Mandatory OTP stage (shared by Phone OTP login/register and Email+Mobile register)
   const [otpFlowMode, setOtpFlowMode] = useState<'phone_auth' | 'email_register' | null>(null);
@@ -109,15 +108,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
 
   if (session) {
     if (session.role === 'admin') return <Navigate to="/admin/dashboard" replace />;
-    const prof = session.user as CustomerProfile | WorkerProfile;
-    if (!prof?.mobile_verified || !prof?.phone) {
-      return <Navigate to="/verify-mobile" replace />;
-    }
-    if (session.role === 'worker') {
-      const w = prof as WorkerProfile;
+    if (session.role === role && session.role === 'worker') {
+      const w = session.user as WorkerProfile;
       return <Navigate to={w.city_area?.trim() ? '/worker/dashboard' : '/worker/onboarding'} replace />;
     }
-    return <Navigate to="/customer/home" replace />;
+    if (session.role === role && session.role === 'customer') return <Navigate to="/customer/home" replace />;
   }
 
   if (authLoading && isOAuthCallback) {
@@ -138,7 +133,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
     );
   }
 
-  function navigateAfterVerifiedAuth(user: CustomerProfile | WorkerProfile) {
+  function navigateAfterAuth(user: CustomerProfile | WorkerProfile) {
     if (role === 'worker') {
       const w = user as WorkerProfile;
       navigate(w.city_area?.trim() ? '/worker/dashboard' : '/worker/onboarding', { replace: true });
@@ -233,7 +228,6 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
       try {
         await loginWithEmail(role, email.trim(), password);
         toast('Welcome back to Go Coolie!', 'success');
-        // Note: <RequireRole> or session effect handles verified vs unverified /verify-mobile redirect
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Authentication failed';
         setFormError(msg);
@@ -244,16 +238,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
       return;
     }
 
-    // REGISTRATION WITH MOBILE NUMBER: the account is created only after the mobile OTP is verified
-    const cleanPhone = normalizeIndianPhoneDigits(emailPhone);
     if (!fullName.trim()) {
       const msg = 'Full name is required.';
-      setFormError(msg);
-      toast(msg, 'error');
-      return;
-    }
-    if (!isValidIndianMobile(cleanPhone)) {
-      const msg = 'Please enter a valid 10-digit Indian mobile number (+91) to receive OTP.';
       setFormError(msg);
       toast(msg, 'error');
       return;
@@ -273,10 +259,18 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
 
     setSubmitting(true);
     try {
-      // The API checks that the email & number are free before spending an SMS
-      await sendOtpFor('register', cleanPhone, email.trim());
-      setPhone(cleanPhone);
-      setOtpFlowMode('email_register');
+      const created = await registerWithEmail({
+        role,
+        full_name: fullName.trim(),
+        email: email.trim(),
+        password,
+        phone: emailPhone.trim() || undefined,
+        city_area: role === 'worker' ? cityArea.trim() || undefined : undefined,
+        primary_service_slug: role === 'worker' ? serviceSlug : undefined,
+        custom_profession: role === 'worker' && serviceSlug === 'other' ? customProfession.trim() : undefined,
+      });
+      toast('Account created. Welcome to Go Coolie!', 'success');
+      navigateAfterAuth(created.user as CustomerProfile | WorkerProfile);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Unable to request OTP for registration.';
@@ -316,7 +310,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
         });
         setOtpSuccess('Mobile verified and account saved!');
         toast('Mobile verified! Welcome to Go Coolie.', 'success');
-        navigateAfterVerifiedAuth(created.user as CustomerProfile | WorkerProfile);
+        navigateAfterAuth(created.user as CustomerProfile | WorkerProfile);
         return;
       }
 
@@ -332,14 +326,14 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
         });
         setOtpSuccess('Mobile verified and account created!');
         toast('Mobile verified! Welcome to Go Coolie.', 'success');
-        navigateAfterVerifiedAuth(created.user as CustomerProfile | WorkerProfile);
+        navigateAfterAuth(created.user as CustomerProfile | WorkerProfile);
         return;
       }
 
       const signedIn = await loginWithPhoneOtp(role, cleanPhone, otpCode);
       setOtpSuccess('Mobile verified!');
       toast('Welcome back to Go Coolie!', 'success');
-      navigateAfterVerifiedAuth(signedIn.user as CustomerProfile | WorkerProfile);
+      navigateAfterAuth(signedIn.user as CustomerProfile | WorkerProfile);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'OTP verification failed';
       setOtpError(msg);
@@ -538,29 +532,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
             </div>
           </div>
 
-          <div className="flex border-b border-border mb-5 text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => setForgotChannel('email')}
-              className={`flex-1 pb-2.5 border-b-2 transition-colors ${
-                forgotChannel === 'email'
-                  ? 'border-gold text-walnut'
-                  : 'border-transparent text-muted'
-              }`}
-            >
-              ✉️ Email Link
-            </button>
-            <button
-              type="button"
-              onClick={() => setForgotChannel('mobile')}
-              className={`flex-1 pb-2.5 border-b-2 transition-colors ${
-                forgotChannel === 'mobile'
-                  ? 'border-gold text-walnut'
-                  : 'border-transparent text-muted'
-              }`}
-            >
-              📱 Mobile OTP
-            </button>
+          <div className="border-b border-border mb-5 pb-2.5 text-xs font-bold text-walnut">
+            ✉️ Email Link
           </div>
 
           {forgotChannel === 'email' ? (
@@ -759,32 +732,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
               : 'Book trusted household services near you'}
           </p>
 
-          {/* Phone OTP vs Email Auth tabs */}
-          <div className="flex border-b border-border mb-5 text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => {
-                setAuthTab('phone');
-                setFormError(null);
-              }}
-              className={`flex-1 pb-2.5 border-b-2 transition-colors ${
-                authTab === 'phone' ? 'border-gold text-walnut' : 'border-transparent text-muted'
-              }`}
-            >
-              📱 Phone OTP
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthTab('email');
-                setFormError(null);
-              }}
-              className={`flex-1 pb-2.5 border-b-2 transition-colors ${
-                authTab === 'email' ? 'border-gold text-walnut' : 'border-transparent text-muted'
-              }`}
-            >
-              ✉️ Email &amp; Password
-            </button>
+          <div className="border-b border-border mb-5 pb-2.5 text-xs font-bold text-walnut">
+            ✉️ Email &amp; Password
           </div>
 
           {authTab === 'phone' ? (
@@ -970,7 +919,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
               {emailMode === 'register' && (
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
-                    Mobile Number * (OTP verified before signup completes)
+                    Mobile Number (optional; verification is paused)
                   </label>
                   <div className="flex gap-2">
                     <div className="bg-white border border-border rounded-md px-3 py-3 text-xs font-bold text-charcoal shrink-0 flex items-center">
@@ -980,7 +929,6 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
                       type="tel"
                       inputMode="numeric"
                       maxLength={10}
-                      required
                       className="gc-input"
                       placeholder="9876543210"
                       value={emailPhone}
@@ -1077,10 +1025,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
                   {submitting
                     ? emailMode === 'login'
                       ? 'Signing in...'
-                      : 'Sending Verification OTP...'
+                      : 'Creating account...'
                     : emailMode === 'login'
                     ? `Sign In as ${role === 'worker' ? 'Worker' : 'Customer'}`
-                    : `Verify Mobile & Register ${role === 'worker' ? 'Worker' : 'Customer'}`}
+                    : `Create ${role === 'worker' ? 'Worker' : 'Customer'} Account`}
                 </span>
               </button>
 
