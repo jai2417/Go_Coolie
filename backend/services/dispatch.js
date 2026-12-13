@@ -8,7 +8,7 @@ import { haversineKm } from '../utils/helpers.js';
  *  - the worker dashboard (which open requests a worker sees).
  *
  * A worker receives a broadcast request when ALL of these hold:
- *  1. account active, admin-approved (KYC) and toggled Online;
+ *  1. account active, mobile verified, admin-approved (KYC) and toggled Online;
  *  2. the request's service is the worker's primary service, one of their offered services,
  *     or the worker is a general handyman ('other');
  *  3. the request location is inside the worker's service radius (or either location is unknown).
@@ -51,6 +51,7 @@ export function distanceCheck(worker, requestLat, requestLng) {
  */
 export function getBroadcastEligibility(worker) {
   const reasons = [];
+  if (!worker?.mobile_verified) reasons.push('MOBILE_NOT_VERIFIED');
   if (worker?.verification_status !== 'APPROVED') reasons.push('NOT_APPROVED');
   if (!worker?.is_available) reasons.push('OFFLINE');
   return { eligible: reasons.length === 0, reasons };
@@ -67,7 +68,7 @@ function makeExec(conn) {
 }
 
 /**
- * Online, approved workers who should receive a broadcast request for
+ * Online, approved, mobile-verified workers who should receive a broadcast request for
  * `serviceSlug` at (customerLat, customerLng). Sorted nearest first.
  */
 export async function findEligibleWorkersForRequest(
@@ -81,6 +82,7 @@ export async function findEligibleWorkersForRequest(
      WHERE w.is_active = 1
        AND w.is_available = 1
        AND w.verification_status = 'APPROVED'
+       AND w.mobile_verified = 1
        AND ${serviceMatchSql('?')}`,
     [serviceSlug, serviceSlug]
   );

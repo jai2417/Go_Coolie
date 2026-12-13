@@ -133,6 +133,11 @@ export const WorkerDashboardPage: React.FC = () => {
   }, [openRequests.length]);
 
   async function toggleAvailability(checked: boolean) {
+    if (checked && !worker?.mobile_verified) {
+      toast('Please verify your mobile number in Profile before going online.', 'warning');
+      navigate('/worker/profile');
+      return;
+    }
     try {
       await apiRequest('/workers/availability', {
         method: 'PATCH',
@@ -232,15 +237,18 @@ export const WorkerDashboardPage: React.FC = () => {
   });
 
   // Request delivery status (from the API, falling back to the profile while it loads)
+  const isMobileVerified = Boolean(worker?.mobile_verified);
   const isApproved = worker?.verification_status === 'APPROVED';
   const isOnline = Boolean(worker?.is_available);
-  const receiving = broadcast ? broadcast.eligible : isApproved && isOnline;
+  const receiving = broadcast ? broadcast.eligible : isMobileVerified && isApproved && isOnline;
   const hiddenWaiting = broadcast?.hidden_open_requests || 0;
   const radiusKm = broadcast?.service_radius_km ?? worker?.service_radius_km ?? null;
   const onlineLabel = !isOnline
     ? '⚫ Offline — not receiving nearby requests'
     : receiving
     ? '🟢 Online — receiving nearby requests'
+    : !isMobileVerified
+    ? '🟡 Online — verify your mobile to receive requests'
     : '🟡 Online — waiting for admin approval';
 
   return (
@@ -281,7 +289,9 @@ export const WorkerDashboardPage: React.FC = () => {
           <div>
             <div className="text-sm font-bold">{onlineLabel}</div>
             <div className="text-[11px] text-white/50">
-              Go online to get nearby customer requests. Direct requests reach you even when offline.
+              {isMobileVerified
+                ? 'Go online to get nearby customer requests. Direct requests reach you even when offline.'
+                : 'Verify your mobile number in Profile before activating availability'}
             </div>
           </div>
           <input
@@ -350,9 +360,21 @@ export const WorkerDashboardPage: React.FC = () => {
         )}
 
         {!receiving && (
-          <ul className="grid sm:grid-cols-2 gap-2 text-xs">
+          <ul className="grid sm:grid-cols-3 gap-2 text-xs">
+            <li
+              className={`p-2.5 rounded-md border ${isMobileVerified ? 'border-sage bg-sage-light' : 'border-border bg-parchment'}`}
+            >
+              <div className="font-bold text-charcoal">
+                {isMobileVerified ? '✓' : '1.'} Mobile number verified
+              </div>
+              {!isMobileVerified && (
+                <Link to="/worker/profile" className="text-[11px] font-bold text-gold hover:underline">
+                  Verify with OTP →
+                </Link>
+              )}
+            </li>
             <li className={`p-2.5 rounded-md border ${isApproved ? 'border-sage bg-sage-light' : 'border-border bg-parchment'}`}>
-              <div className="font-bold text-charcoal">{isApproved ? '✓' : '1.'} Approved by admin</div>
+              <div className="font-bold text-charcoal">{isApproved ? '✓' : '2.'} Approved by admin</div>
               {!isApproved && (
                 <div className="text-[11px] text-mid">
                   Status: {worker?.verification_status || 'PENDING'} ·{' '}
@@ -363,7 +385,7 @@ export const WorkerDashboardPage: React.FC = () => {
               )}
             </li>
             <li className={`p-2.5 rounded-md border ${isOnline ? 'border-sage bg-sage-light' : 'border-border bg-parchment'}`}>
-              <div className="font-bold text-charcoal">{isOnline ? '✓' : '2.'} Online</div>
+              <div className="font-bold text-charcoal">{isOnline ? '✓' : '3.'} Online</div>
               {!isOnline && (
                 <button
                   type="button"
