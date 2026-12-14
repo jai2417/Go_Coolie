@@ -109,9 +109,9 @@ export async function syncSupabaseUserProfile({
          SET supabase_uid = COALESCE(supabase_uid, ?),
              email = COALESCE(email, ?),
              phone = COALESCE(?, phone),
-             phone_country_code = IF(? IS NOT NULL, '+91', phone_country_code),
-             mobile_verified = IF(? IS NOT NULL, 1, mobile_verified),
-             mobile_verified_at = IF(? IS NOT NULL, COALESCE(mobile_verified_at, NOW()), mobile_verified_at),
+             phone_country_code = CASE WHEN CAST(? AS TEXT) IS NOT NULL THEN '+91' ELSE phone_country_code END,
+             mobile_verified = CASE WHEN CAST(? AS TEXT) IS NOT NULL THEN 1 ELSE mobile_verified END,
+             mobile_verified_at = CASE WHEN CAST(? AS TEXT) IS NOT NULL THEN COALESCE(mobile_verified_at, NOW()) ELSE mobile_verified_at END,
              full_name = CASE WHEN full_name = '' THEN ? ELSE full_name END,
              avatar_url = COALESCE(avatar_url, ?)
          WHERE id = ?`,

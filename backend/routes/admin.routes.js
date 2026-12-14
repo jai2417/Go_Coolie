@@ -75,7 +75,13 @@ router.get(
               s.name AS service_name, s.icon AS service_icon
        FROM workers w
        LEFT JOIN services s ON s.slug = w.primary_service_slug
-       ORDER BY FIELD(w.verification_status, 'PENDING', 'NEEDS_RESUBMISSION', 'APPROVED', 'REJECTED'), w.id DESC`
+       ORDER BY CASE w.verification_status
+         WHEN 'PENDING' THEN 1
+         WHEN 'NEEDS_RESUBMISSION' THEN 2
+         WHEN 'APPROVED' THEN 3
+         WHEN 'REJECTED' THEN 4
+         ELSE 5
+       END, w.id DESC`
     );
     const docs = await query('SELECT * FROM worker_documents ORDER BY id DESC');
     const docMap = {};
@@ -232,7 +238,7 @@ router.put(
     await query(
       `INSERT INTO platform_settings (setting_key, setting_value)
        VALUES ('commission_percent', ?)
-       ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`,
+       ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value`,
       [String(comm)]
     );
     res.json({ commission_percent: comm });

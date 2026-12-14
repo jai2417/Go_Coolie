@@ -225,9 +225,9 @@ router.put(
       `UPDATE workers
        SET full_name = ?,
            phone = COALESCE(?, phone),
-           mobile_verified = IF(?, 0, mobile_verified),
-           mobile_verified_at = IF(?, NULL, mobile_verified_at),
-           is_available = IF(?, 0, is_available),
+           mobile_verified = CASE WHEN ? = 1 THEN 0 ELSE mobile_verified END,
+           mobile_verified_at = CASE WHEN ? = 1 THEN NULL ELSE mobile_verified_at END,
+           is_available = CASE WHEN ? = 1 THEN 0 ELSE is_available END,
            dob = COALESCE(?, dob),
            gender = COALESCE(?, gender),
            city_area = ?,
@@ -239,7 +239,7 @@ router.put(
            home_address = ?,
            latitude = COALESCE(?, latitude),
            longitude = COALESCE(?, longitude),
-           location_updated_at = IF(?, CURRENT_TIMESTAMP, location_updated_at),
+           location_updated_at = CASE WHEN ? = 1 THEN CURRENT_TIMESTAMP ELSE location_updated_at END,
            bio = ?,
            hourly_rate = ?,
            upi_id = ?
@@ -273,7 +273,7 @@ router.put(
     await query(
       `INSERT INTO worker_services (worker_id, service_id, quoted_rate, is_active)
        SELECT ?, id, ?, 1 FROM services WHERE slug = ? LIMIT 1
-       ON DUPLICATE KEY UPDATE quoted_rate = VALUES(quoted_rate), is_active = 1`,
+       ON CONFLICT (worker_id, service_id) DO UPDATE SET quoted_rate = EXCLUDED.quoted_rate, is_active = 1`,
       [req.user.id, rate, primarySlug]
     );
 
@@ -356,9 +356,9 @@ router.post(
     await query(
       `INSERT INTO worker_documents (worker_id, doc_type, file_url, file_name, status, rejection_reason)
        VALUES (?, ?, ?, ?, 'PENDING', NULL)
-       ON DUPLICATE KEY UPDATE
-         file_url = VALUES(file_url),
-         file_name = VALUES(file_name),
+       ON CONFLICT (worker_id, doc_type) DO UPDATE SET
+         file_url = EXCLUDED.file_url,
+         file_name = EXCLUDED.file_name,
          status = 'PENDING',
          rejection_reason = NULL,
          reviewed_at = NULL`,
@@ -386,9 +386,9 @@ router.get(
   asyncHandler(async (req, res) => {
     const summaryRows = await query(
       `SELECT
-         COALESCE(SUM(CASE WHEN p.status = 'COMPLETED' AND DATE(p.created_at) = CURDATE() THEN p.net_worker_amount ELSE 0 END), 0) AS today_earnings,
-         COALESCE(SUM(CASE WHEN p.status = 'COMPLETED' AND p.created_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY) THEN p.net_worker_amount ELSE 0 END), 0) AS week_earnings,
-         COALESCE(SUM(CASE WHEN p.status = 'COMPLETED' AND MONTH(p.created_at) = MONTH(CURDATE()) AND YEAR(p.created_at) = YEAR(CURDATE()) THEN p.net_worker_amount ELSE 0 END), 0) AS month_earnings,
+         COALESCE(SUM(CASE WHEN p.status = 'COMPLETED' AND p.created_at::date = CURRENT_DATE THEN p.net_worker_amount ELSE 0 END), 0) AS today_earnings,
+         COALESCE(SUM(CASE WHEN p.status = 'COMPLETED' AND p.created_at >= (CURRENT_DATE - INTERVAL '7 days') THEN p.net_worker_amount ELSE 0 END), 0) AS week_earnings,
+         COALESCE(SUM(CASE WHEN p.status = 'COMPLETED' AND DATE_TRUNC('month', p.created_at) = DATE_TRUNC('month', CURRENT_DATE) THEN p.net_worker_amount ELSE 0 END), 0) AS month_earnings,
          COALESCE(SUM(CASE WHEN p.status = 'COMPLETED' THEN p.net_worker_amount ELSE 0 END), 0) AS total_earnings,
          COALESCE(SUM(CASE WHEN p.status IN ('PENDING', 'AWAITING_CONFIRMATION') THEN p.net_worker_amount ELSE 0 END), 0) AS pending_earnings,
          SUM(CASE WHEN p.status = 'COMPLETED' THEN 1 ELSE 0 END) AS total_paid_jobs
@@ -412,13 +412,13 @@ router.get(
     );
 
     const weeklyBreakdown = await query(
-      `SELECT DATE_FORMAT(created_at, '%a') AS day_label,
-              DATE(created_at) AS day_date,
+      `SELECT TO_CHAR(created_at, 'Dy') AS day_label,
+              created_at::date AS day_date,
               COALESCE(SUM(net_worker_amount), 0) AS amount
        FROM payments
        WHERE worker_id = ? AND status = 'COMPLETED'
-         AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
-       GROUP BY DATE(created_at), DATE_FORMAT(created_at, '%a')
+         AND created_at >= (CURRENT_DATE - INTERVAL '6 days')
+       GROUP BY created_at::date, TO_CHAR(created_at, 'Dy')
        ORDER BY day_date ASC`,
       [req.user.id]
     );
@@ -461,10 +461,10 @@ router.put(
       await query(
         `INSERT INTO worker_services (worker_id, service_id, skills, quoted_rate, is_active)
          SELECT ?, id, ?, ?, ? FROM services WHERE slug = ? LIMIT 1
-         ON DUPLICATE KEY UPDATE
-           skills = VALUES(skills),
-           quoted_rate = VALUES(quoted_rate),
-           is_active = VALUES(is_active)`,
+         ON CONFLICT (worker_id, service_id) DO UPDATE SET
+           skills = EXCLUDED.skills,
+           quoted_rate = EXCLUDED.quoted_rate,
+           is_active = EXCLUDED.is_active`,
         [req.user.id, skills, rate !== null && !Number.isNaN(rate) ? rate : null, isActive, slug]
       );
     }

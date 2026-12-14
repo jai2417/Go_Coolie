@@ -37,11 +37,14 @@ app.use(
     origin(origin, callback) {
       // Allow same-origin / non-browser requests without Origin header (webhooks, curl, mobile apps)
       if (!origin) return callback(null, true);
-      if (allowedOrigins.has(origin)) return callback(null, true);
+      const cleanOrigin = origin.trim().replace(/\/+$/, '');
+      if (allowedOrigins.has(cleanOrigin)) return callback(null, true);
       const err = new Error('Origin not allowed by CORS');
       err.status = 403;
       return callback(err);
     },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true,
   })
 );
@@ -66,6 +69,7 @@ app.use(
     fallthrough: false,
     setHeaders: (res) => {
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       res.setHeader('Cache-Control', 'public, max-age=86400');
     },
   })
@@ -108,7 +112,13 @@ app.use('/api/payments', paymentRoutes);
 app.use('/api/notifications', notificationsRoutes);
 
 app.use((err, _req, res, _next) => {
-  const isDbError = typeof err?.code === 'string' && (err.code.startsWith('ER_') || err.code.startsWith('ECONN'));
+  const isDbError =
+    typeof err?.code === 'string' &&
+    (err.code.startsWith('ER_') ||
+      err.code.startsWith('ECONN') ||
+      err.code === 'ETIMEDOUT' ||
+      err.code === 'ENOTFOUND' ||
+      /^[0-9A-Z]{5}$/.test(err.code));
   const status = !err?.status || isDbError ? 500 : Number(err.status);
   const message = status >= 500 ? 'Internal server error' : err.message || 'Request failed';
   if (status >= 500) {
@@ -143,12 +153,17 @@ async function start() {
     setInterval(() => {
       purgeOldOtpChallenges().catch(() => undefined);
     }, 60 * 60 * 1000).unref();
-    app.listen(env.port, () => {
-      console.log(`[GoCoolie API] Listening on port ${env.port} (${env.nodeEnv})`);
+    app.listen(env.port, env.host, () => {
+      console.log(`[GoCoolie API] Listening on ${env.host}:${env.port} (${env.nodeEnv})`);
       logOtpProvider();
     });
   } catch (err) {
-    console.error('[GoCoolie API] Startup failed:', err.message);
+    const details =
+      err?.message ||
+      (Array.isArray(err?.errors) ? err.errors.map((e) => e?.message || e?.code).join('; ') : '') ||
+      err?.code ||
+      String(err);
+    console.error('[GoCoolie API] Startup failed:', details);
     process.exit(1);
   }
 }

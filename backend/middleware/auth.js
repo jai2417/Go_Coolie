@@ -86,7 +86,7 @@ export function requireAuth(...allowedRoles) {
 
       let decoded;
       try {
-        decoded = jwt.verify(token, env.jwtSecret);
+        decoded = jwt.verify(token, env.jwtSecret, { algorithms: ['HS256'] });
       } catch {
         return next(httpError(401, 'Invalid or expired session token', 'INVALID_TOKEN'));
       }

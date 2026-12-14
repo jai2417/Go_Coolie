@@ -86,8 +86,8 @@ router.put(
       `UPDATE customers
        SET full_name = ?,
            phone = COALESCE(?, phone),
-           mobile_verified = IF(?, 0, mobile_verified),
-           mobile_verified_at = IF(?, NULL, mobile_verified_at),
+           mobile_verified = CASE WHEN ? = 1 THEN 0 ELSE mobile_verified END,
+           mobile_verified_at = CASE WHEN ? = 1 THEN NULL ELSE mobile_verified_at END,
            gender = ?,
            age = ?,
            default_address = COALESCE(?, default_address),

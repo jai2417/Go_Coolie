@@ -21,6 +21,7 @@ import {
   type OtpSendResult,
   type PhoneEmailConfig,
   type PhoneEmailLoginInput,
+  type PhoneEmailRegistrationInput,
   type PortalRole,
   type VerifiedRegistrationInput,
 } from '../hooks/useAuth';
@@ -451,6 +452,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [persistSession]
   );
 
+  const registerWithPhoneEmail = useCallback(
+    async (input: PhoneEmailRegistrationInput): Promise<AuthSession> => {
+      const created = await apiRequest<AuthSession>('/auth/register-phone-email', {
+        method: 'POST',
+        body: JSON.stringify({
+          role: input.role,
+          user_json_url: input.userJsonUrl,
+          full_name: input.full_name.trim(),
+          email: input.email.trim().toLowerCase(),
+          password: input.password,
+          city_area: input.city_area?.trim() || undefined,
+          primary_service_slug: input.primary_service_slug?.trim() || undefined,
+          custom_profession: input.custom_profession?.trim() || undefined,
+        }),
+      });
+      const user = created.user as CustomerProfile | WorkerProfile;
+      if (!user?.id || !user?.mobile_verified || !user?.phone) {
+        throw new Error('Account could not be confirmed with a verified mobile number. Please retry.');
+      }
+      persistSession(created);
+      return created;
+    },
+    [persistSession]
+  );
+
   const verifyMobileOtp = useCallback(
     async (
       phone: string,
@@ -633,6 +659,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         completeVerifiedRegistration,
         loginWithPhoneOtp,
         loginWithPhoneEmail,
+        registerWithPhoneEmail,
         verifyMobileOtp,
         resetPasswordWithPhoneOtp,
         loginWithGoogle,

@@ -63,6 +63,17 @@ export interface PhoneEmailLoginInput {
   custom_profession?: string;
 }
 
+export interface PhoneEmailRegistrationInput {
+  role: PortalRole;
+  userJsonUrl: string;
+  full_name: string;
+  email: string;
+  password: string;
+  city_area?: string;
+  primary_service_slug?: string;
+  custom_profession?: string;
+}
+
 export interface AuthContextValue {
   session: AuthSession | null;
   loading: boolean;
@@ -79,6 +90,8 @@ export interface AuthContextValue {
   loginWithPhoneEmail: (
     input: PhoneEmailLoginInput
   ) => Promise<AuthSession & { isNewUser?: boolean }>;
+  /** Create an email/password account after Phone.Email mobile OTP verification */
+  registerWithPhoneEmail: (input: PhoneEmailRegistrationInput) => Promise<AuthSession>;
   /** Verify or change the signed-in user's mobile number */
   verifyMobileOtp: (
     phone: string,

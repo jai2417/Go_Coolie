@@ -444,7 +444,14 @@ router.get(
        JOIN customers c ON c.id = b.customer_id
        LEFT JOIN payments p ON p.booking_id = b.id
        WHERE b.worker_id = ? AND b.status <> 'REQUESTED'
-       ORDER BY FIELD(b.status, 'ACTIVE', 'ACCEPTED', 'COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_WORKER'), b.id DESC`,
+       ORDER BY CASE b.status
+         WHEN 'ACTIVE' THEN 1
+         WHEN 'ACCEPTED' THEN 2
+         WHEN 'COMPLETED' THEN 3
+         WHEN 'CANCELLED_BY_CUSTOMER' THEN 4
+         WHEN 'CANCELLED_BY_WORKER' THEN 5
+         ELSE 6
+       END, b.id DESC`,
       [req.user.id]
     );
     const myJobs = myJobRows.map((b) => sanitizeBookingForViewer(b, 'worker'));
@@ -590,11 +597,11 @@ router.post(
       await conn.execute(
         `INSERT INTO worker_quotations (booking_id, worker_id, labor_rate, estimated_total, parts_estimate, notes, status)
          VALUES (?, ?, ?, ?, ?, ?, 'PENDING')
-         ON DUPLICATE KEY UPDATE
-           labor_rate = VALUES(labor_rate),
-           estimated_total = VALUES(estimated_total),
-           parts_estimate = VALUES(parts_estimate),
-           notes = VALUES(notes),
+         ON CONFLICT (booking_id, worker_id) DO UPDATE SET
+           labor_rate = EXCLUDED.labor_rate,
+           estimated_total = EXCLUDED.estimated_total,
+           parts_estimate = EXCLUDED.parts_estimate,
+           notes = EXCLUDED.notes,
            status = 'PENDING'`,
         [bookingId, req.user.id, labor, estTotal, parts, cleanStr(notes, 300) || null]
       );
@@ -796,7 +803,7 @@ router.patch(
       );
       await conn.execute(
         `UPDATE worker_quotations
-         SET status = IF(worker_id = ?, 'ACCEPTED', 'REJECTED')
+         SET status = CASE WHEN worker_id = ? THEN 'ACCEPTED' ELSE 'REJECTED' END
          WHERE booking_id = ? AND status = 'PENDING'`,
         [req.user.id, bookingId]
       );
@@ -1263,10 +1270,10 @@ router.patch(
       await conn.execute(
         `INSERT INTO payments (booking_id, customer_id, worker_id, amount, commission_amount, net_worker_amount, method, status)
          VALUES (?, ?, ?, ?, ?, ?, 'CASH', 'PENDING')
-         ON DUPLICATE KEY UPDATE
-           amount = VALUES(amount),
-           commission_amount = VALUES(commission_amount),
-           net_worker_amount = VALUES(net_worker_amount)`,
+         ON CONFLICT (booking_id) DO UPDATE SET
+           amount = EXCLUDED.amount,
+           commission_amount = EXCLUDED.commission_amount,
+           net_worker_amount = EXCLUDED.net_worker_amount`,
         [bookingId, booking.customer_id, req.user.id, totalAmount, commission, netWorker]
       );
 

@@ -73,7 +73,7 @@ export function parseAllowedOrigins(rawEnv = process.env) {
   const rawList = [rawEnv.CLIENT_ORIGIN || '', rawEnv.CORS_ORIGINS || '']
     .join(',')
     .split(',')
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 
   const origins = new Set(rawList);
@@ -94,11 +94,12 @@ export function validateEnvConfig(rawEnv = process.env) {
     if (!jwtSecret || jwtSecret.length < 32 || KNOWN_DEV_SECRETS.has(jwtSecret)) {
       errors.push('JWT_SECRET must be set to a unique >=32-character secret in production');
     }
-    if (!rawEnv.DB_HOST || !rawEnv.DB_USER || !rawEnv.DB_NAME) {
-      errors.push('DB_HOST, DB_USER, and DB_NAME are required in production');
+    const hasDatabaseUrl = isConfiguredValue(rawEnv.DATABASE_URL);
+    if (!hasDatabaseUrl && (!rawEnv.DB_HOST || !rawEnv.DB_USER || !rawEnv.DB_NAME)) {
+      errors.push('DATABASE_URL (or DB_HOST, DB_USER, and DB_NAME) is required in production');
     }
-    if (!rawEnv.DB_PASSWORD && String(rawEnv.ALLOW_EMPTY_DB_PASSWORD || '').toLowerCase() !== 'true') {
-      errors.push('DB_PASSWORD is required in production');
+    if (!hasDatabaseUrl && !rawEnv.DB_PASSWORD && String(rawEnv.ALLOW_EMPTY_DB_PASSWORD || '').toLowerCase() !== 'true') {
+      errors.push('DB_PASSWORD is required in production when DATABASE_URL is not set');
     }
     const origins = parseAllowedOrigins(rawEnv);
     if (!origins.length || origins.some((o) => o === '*')) {
@@ -164,9 +165,12 @@ export function buildEnv(rawEnv = process.env) {
 
   return {
     port: Number(rawEnv.PORT || 5000),
+    host: String(rawEnv.HOST || '0.0.0.0').trim() || '0.0.0.0',
     nodeEnv,
     isProduction,
-    clientOrigin: rawEnv.CLIENT_ORIGIN || (isProduction ? '' : 'http://localhost:5173'),
+    clientOrigin: String(rawEnv.CLIENT_ORIGIN || (isProduction ? '' : 'http://localhost:5173'))
+      .trim()
+      .replace(/\/+$/, ''),
     allowedOrigins: parseAllowedOrigins(rawEnv),
     jwtSecret,
     otp: {
@@ -183,13 +187,30 @@ export function buildEnv(rawEnv = process.env) {
     fast2sms: {
       apiKey: isConfiguredValue(rawEnv.FAST2SMS_API_KEY) ? rawEnv.FAST2SMS_API_KEY.trim() : '',
     },
-    db: {
-      host: rawEnv.DB_HOST || '127.0.0.1',
-      port: Number(rawEnv.DB_PORT || 3306),
-      user: rawEnv.DB_USER || 'root',
-      password: rawEnv.DB_PASSWORD || '',
-      database: rawEnv.DB_NAME || 'gocoolie',
-    },
+    db: (() => {
+      const connectionString = isConfiguredValue(rawEnv.DATABASE_URL)
+        ? String(rawEnv.DATABASE_URL).trim()
+        : '';
+      const isSupabaseDb = /supabase\.(co|com)/i.test(connectionString) || /supabase\.(co|com)/i.test(rawEnv.DB_HOST || '');
+      const sslExplicit = rawEnv.DB_SSL !== undefined && rawEnv.DB_SSL !== '';
+      const ssl = sslExplicit ? isTruthyFlag(rawEnv.DB_SSL) : isSupabaseDb;
+      const rejectExplicit =
+        rawEnv.DB_SSL_REJECT_UNAUTHORIZED !== undefined && rawEnv.DB_SSL_REJECT_UNAUTHORIZED !== '';
+      const sslRejectUnauthorized = rejectExplicit
+        ? isTruthyFlag(rawEnv.DB_SSL_REJECT_UNAUTHORIZED)
+        : !isSupabaseDb;
+      return {
+        connectionString,
+        host: rawEnv.DB_HOST || '127.0.0.1',
+        port: Number(rawEnv.DB_PORT || (connectionString ? 5432 : 5432)),
+        user: rawEnv.DB_USER || 'postgres',
+        password: rawEnv.DB_PASSWORD || '',
+        database: rawEnv.DB_NAME || 'postgres',
+        connectionLimit: clampInt(rawEnv.DB_CONNECTION_LIMIT, 2, 100, 10),
+        ssl,
+        sslRejectUnauthorized,
+      };
+    })(),
     supabase: {
       // `.env.example` placeholders are treated as "not configured"
       url: isConfiguredValue(rawEnv.SUPABASE_URL || rawEnv.VITE_SUPABASE_URL)

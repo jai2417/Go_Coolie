@@ -1,6 +1,6 @@
 import { getTabItem } from '../lib/tabStorage';
 
-const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) || '/api';
+const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) || '/api').replace(/\/+$/, '');
 const ASSET_BASE = API_BASE.replace(/\/api\/?$/, '');
 
 export function resolveAssetUrl(path?: string | null): string | null {

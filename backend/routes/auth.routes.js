@@ -17,6 +17,7 @@ import {
 import { createRateLimiter } from '../middleware/security.js';
 import {
   loginOrRegisterWithPhoneEmail,
+  registerWithPhoneEmail,
   verifyPhoneEmailAndPersist,
 } from '../services/phoneEmail.js';
 import {
@@ -83,25 +84,29 @@ router.post(
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       throw httpError(400, 'Valid email address is required');
     }
-    if (!isValidIndianPhone(phone)) {
-      throw httpError(400, 'Please enter a valid 10-digit Indian mobile number starting with 6-9');
-    }
-    const cleanPhone = normalizePhone(phone);
-    const table = role === 'worker' ? 'workers' : 'customers';
 
+    const table = role === 'worker' ? 'workers' : 'customers';
     const dupEmail = await query(`SELECT id FROM ${table} WHERE email = ? LIMIT 1`, [cleanEmail]);
     if (dupEmail.length) {
       throw httpError(409, 'An account with this email already exists', 'EMAIL_ALREADY_IN_USE');
     }
-    // Only a *verified* owner blocks sign-up; unverified copies are released on verification
-    const dupPhone = await query(
-      `SELECT id FROM ${table} WHERE phone = ? AND mobile_verified = 1 LIMIT 1`,
-      [cleanPhone]
-    );
-    if (dupPhone.length) {
-      throw httpError(409, 'An account with this mobile number already exists', 'PHONE_ALREADY_IN_USE');
+
+    let cleanPhone = null;
+    if (phone !== undefined && phone !== null && String(phone).trim() !== '') {
+      if (!isValidIndianPhone(phone)) {
+        throw httpError(400, 'Please enter a valid 10-digit Indian mobile number starting with 6-9');
+      }
+      cleanPhone = normalizePhone(phone);
+      // Only a *verified* owner blocks sign-up; unverified copies are released on verification
+      const dupPhone = await query(
+        `SELECT id FROM ${table} WHERE phone = ? AND mobile_verified = 1 LIMIT 1`,
+        [cleanPhone]
+      );
+      if (dupPhone.length) {
+        throw httpError(409, 'An account with this mobile number already exists', 'PHONE_ALREADY_IN_USE');
+      }
     }
-    res.json({ available: true, phone: cleanPhone });
+    res.json({ available: true, ...(cleanPhone ? { phone: cleanPhone } : {}) });
   })
 );
 
@@ -138,6 +143,45 @@ router.post(
       role,
       user: result.user,
       isNewUser: result.isNewUser,
+    });
+  })
+);
+
+// POST /api/auth/register-phone-email — Email+password registration after Phone.Email mobile OTP verification
+router.post(
+  '/register-phone-email',
+  authBurstLimiter,
+  asyncHandler(async (req, res) => {
+    const {
+      role = 'customer',
+      user_json_url: userJsonUrl,
+      full_name: fullName,
+      email,
+      password,
+      city_area: cityArea,
+      primary_service_slug: primaryServiceSlug,
+      custom_profession: customProfession,
+    } = req.body || {};
+
+    const result = await registerWithPhoneEmail({
+      role,
+      userJsonUrl,
+      fullName,
+      email,
+      password,
+      cityArea,
+      primaryServiceSlug,
+      customProfession,
+    });
+    const token = signAppToken({
+      id: result.user.id,
+      role,
+    });
+
+    res.status(201).json({
+      token,
+      role,
+      user: result.user,
     });
   })
 );

@@ -156,7 +156,7 @@ function rateLimitError(message, code, retryAfterSeconds) {
 async function enforceSendLimits({ phone, ipAddress, cfg, queryFn }) {
   const ipRows = await queryFn(
     `SELECT COUNT(*) AS cnt FROM otp_challenges
-     WHERE ip_address = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)`,
+     WHERE ip_address = ? AND created_at >= NOW() - INTERVAL '15 minutes'`,
     [ipAddress]
   );
   if (Number(ipRows[0]?.cnt || 0) >= cfg.otp.maxSendsPerIpPer15Min) {
@@ -169,7 +169,7 @@ async function enforceSendLimits({ phone, ipAddress, cfg, queryFn }) {
 
   // Cooldown & hourly cap are per phone number across all roles/purposes (anti SMS-pumping)
   const recentRows = await queryFn(
-    `SELECT TIMESTAMPDIFF(SECOND, created_at, NOW()) AS age_sec
+    `SELECT EXTRACT(EPOCH FROM (NOW() - created_at)) AS age_sec
      FROM otp_challenges WHERE phone = ? ORDER BY id DESC LIMIT 1`,
     [phone]
   );
@@ -183,7 +183,7 @@ async function enforceSendLimits({ phone, ipAddress, cfg, queryFn }) {
 
   const hourRows = await queryFn(
     `SELECT COUNT(*) AS cnt FROM otp_challenges
-     WHERE phone = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR)`,
+     WHERE phone = ? AND created_at >= NOW() - INTERVAL '1 hour'`,
     [phone]
   );
   if (Number(hourRows[0]?.cnt || 0) >= cfg.otp.maxSendsPerPhonePerHour) {
@@ -256,7 +256,7 @@ export async function issueOtpChallenge({
   const inserted = await queryFn(
     `INSERT INTO otp_challenges
        (purpose, role, phone, user_id, provider, code_hash, ip_address, attempts, max_attempts, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, DATE_ADD(NOW(), INTERVAL ? SECOND))`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NOW() + (? * INTERVAL '1 second'))`,
     [purpose, role, cleanPhone, userId, provider, codeHash, ip, cfg.otp.maxAttempts, cfg.otp.ttlSeconds]
   );
 
@@ -350,7 +350,7 @@ export async function verifyOtpChallenge({
       const nextAttempts = Number(challenge.attempts) + 1;
       const exhausted = nextAttempts >= Number(challenge.max_attempts);
       await conn.execute(
-        `UPDATE otp_challenges SET attempts = ?, consumed_at = IF(?, NOW(), consumed_at) WHERE id = ?`,
+        `UPDATE otp_challenges SET attempts = ?, consumed_at = CASE WHEN ? = 1 THEN NOW() ELSE consumed_at END WHERE id = ?`,
         [nextAttempts, exhausted ? 1 : 0, challenge.id]
       );
       if (exhausted) {
@@ -397,6 +397,9 @@ export async function consumeOtpChallenge(conn, challengeId) {
 /** Housekeeping: drop OTP rows older than a day (they only matter for rate limiting). */
 export async function purgeOldOtpChallenges(queryFn = query) {
   await queryFn(
-    'DELETE FROM otp_challenges WHERE created_at < DATE_SUB(NOW(), INTERVAL 1 DAY) LIMIT 5000'
+    `DELETE FROM otp_challenges
+     WHERE id IN (
+       SELECT id FROM otp_challenges WHERE created_at < NOW() - INTERVAL '1 day' LIMIT 5000
+     )`
   );
 }

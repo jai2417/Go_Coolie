@@ -89,7 +89,7 @@ router.get(
       }
       let decoded;
       try {
-        decoded = jwt.verify(token, env.jwtSecret);
+        decoded = jwt.verify(token, env.jwtSecret, { algorithms: ['HS256'] });
       } catch {
         throw httpError(401, 'Invalid or expired access token', 'INVALID_TOKEN');
       }

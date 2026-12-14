@@ -1,3 +1,4 @@
+import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { withTransaction } from '../config/db.js';
 import { cleanStr, httpError, isValidIndianPhone } from '../utils/helpers.js';
@@ -291,6 +292,117 @@ export async function loginOrRegisterWithPhoneEmail({
       country_code: profile.countryCode,
       phone: profile.phoneNumber,
       isNewUser,
+    };
+  });
+}
+
+/**
+ * Create a new email/password customer or worker account ONLY AFTER mobile number ownership
+ * is verified via Phone.Email's user_json_url. Phone.Email verifies the mobile number (not email).
+ */
+export async function registerWithPhoneEmail({
+  role = 'customer',
+  userJsonUrl,
+  fullName,
+  email,
+  password,
+  cityArea = null,
+  primaryServiceSlug = 'other',
+  customProfession = null,
+  withTransactionFn = withTransaction,
+  fetchFn = fetch,
+}) {
+  if (!['customer', 'worker'].includes(role)) {
+    throw httpError(400, 'Registration is only permitted for customer or worker roles', 'INVALID_ROLE');
+  }
+
+  const cleanName = cleanStr(fullName, 120);
+  const cleanEmail = cleanStr(email, 191).toLowerCase();
+  const cleanPassword = String(password || '');
+
+  if (!cleanName) throw httpError(400, 'Full name is required');
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw httpError(400, 'Valid email address is required');
+  }
+  if (cleanPassword.length < 6) {
+    throw httpError(400, 'Password must be at least 6 characters');
+  }
+
+  const cleanSlug = cleanStr(primaryServiceSlug, 64)?.toLowerCase() || 'other';
+  const cleanCustom = cleanSlug === 'other' ? cleanStr(customProfession, 120) || null : null;
+  if (role === 'worker' && cleanSlug === 'other' && !cleanCustom) {
+    throw httpError(400, 'Please specify your custom profession');
+  }
+
+  const profile = await fetchPhoneEmailProfile(userJsonUrl, fetchFn);
+  const urlHash = crypto.createHash('sha256').update(profile.safeUrl).digest('hex');
+  const passwordHash = await bcrypt.hash(cleanPassword, 10);
+  const table = role === 'worker' ? 'workers' : 'customers';
+
+  return await withTransactionFn(async (conn) => {
+    const [replayRows] = await conn.execute(
+      'SELECT id FROM verified_phone_email_urls WHERE url_hash = ? LIMIT 1 FOR UPDATE',
+      [urlHash]
+    );
+    if (replayRows.length) {
+      throw httpError(409, 'This Phone.Email verification link has already been used', 'VERIFICATION_REPLAY');
+    }
+
+    const [dupEmail] = await conn.execute(
+      `SELECT id FROM ${table} WHERE email = ? LIMIT 1 FOR UPDATE`,
+      [cleanEmail]
+    );
+    if (dupEmail.length) {
+      throw httpError(409, 'An account with this email already exists', 'EMAIL_ALREADY_IN_USE');
+    }
+
+    await claimVerifiedPhone(conn, table, profile.phoneNumber, 0);
+
+    let insertId;
+    if (role === 'worker') {
+      const [ins] = await conn.execute(
+        `INSERT INTO workers
+           (email, password_hash, full_name, phone, phone_country_code, mobile_verified, mobile_verified_at,
+            city_area, primary_service_slug, custom_profession)
+         VALUES (?, ?, ?, ?, ?, 1, NOW(), ?, ?, ?)`,
+        [
+          cleanEmail,
+          passwordHash,
+          cleanName,
+          profile.phoneNumber,
+          profile.countryCode,
+          cleanStr(cityArea, 160) || null,
+          cleanSlug,
+          cleanCustom,
+        ]
+      );
+      insertId = ins.insertId;
+      await conn.execute(
+        `INSERT IGNORE INTO worker_services (worker_id, service_id, quoted_rate, is_active)
+         SELECT ?, id, 350.00, 1 FROM services WHERE slug = ? LIMIT 1`,
+        [insertId, cleanSlug]
+      );
+    } else {
+      const [ins] = await conn.execute(
+        `INSERT INTO customers
+           (email, password_hash, full_name, phone, phone_country_code, mobile_verified, mobile_verified_at)
+         VALUES (?, ?, ?, ?, ?, 1, NOW())`,
+        [cleanEmail, passwordHash, cleanName, profile.phoneNumber, profile.countryCode]
+      );
+      insertId = ins.insertId;
+    }
+
+    await conn.execute(
+      `INSERT INTO verified_phone_email_urls (url_hash, role, user_id, country_code, phone)
+       VALUES (?, ?, ?, ?, ?)`,
+      [urlHash, role, insertId, profile.countryCode, profile.phoneNumber]
+    );
+
+    const [created] = await conn.execute(`SELECT * FROM ${table} WHERE id = ? LIMIT 1`, [insertId]);
+    return {
+      user: sanitizeSyncedUserRow(created[0], role),
+      country_code: profile.countryCode,
+      phone: profile.phoneNumber,
     };
   });
 }

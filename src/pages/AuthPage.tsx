@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, FlaskConical, KeyRound, Loader2, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, FlaskConical, KeyRound, Loader2, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useAuth, type OtpPurpose } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import { isSupabaseConfigured } from '../lib/supabase';
@@ -9,7 +9,7 @@ import {
   isValidOtpCode,
   normalizeIndianPhoneDigits,
 } from '../lib/phone';
-import { ApiError } from '../services/api';
+import { ApiError, apiRequest } from '../services/api';
 import { AuthLoadingOverlay } from '../components/AuthLoadingOverlay';
 import { PasswordInput } from '../components/PasswordInput';
 import { OtpVerificationCard } from '../components/OtpVerificationCard';
@@ -49,6 +49,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
     completeVerifiedRegistration,
     loginWithPhoneOtp,
     loginWithPhoneEmail,
+    registerWithPhoneEmail,
     loginWithGoogle,
     sendPasswordResetEmail,
     resetPasswordWithPhoneOtp,
@@ -250,18 +251,26 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
     }
 
     // REGISTRATION WITH MOBILE NUMBER: the account is created only after the mobile OTP is verified
-    const cleanPhone = normalizeIndianPhoneDigits(emailPhone);
     if (!fullName.trim()) {
       const msg = 'Full name is required.';
       setFormError(msg);
       toast(msg, 'error');
       return;
     }
-    if (!isValidIndianMobile(cleanPhone)) {
-      const msg = 'Please enter a valid 10-digit Indian mobile number (+91) to receive OTP.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      const msg = 'Please enter a valid email address.';
       setFormError(msg);
       toast(msg, 'error');
       return;
+    }
+    if (!usePhoneEmail) {
+      const cleanPhone = normalizeIndianPhoneDigits(emailPhone);
+      if (!isValidIndianMobile(cleanPhone)) {
+        const msg = 'Please enter a valid 10-digit Indian mobile number (+91) to receive OTP.';
+        setFormError(msg);
+        toast(msg, 'error');
+        return;
+      }
     }
     if (password.length < 6) {
       const msg = 'Password must be at least 6 characters.';
@@ -278,13 +287,23 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
 
     setSubmitting(true);
     try {
-      // The API checks that the email & number are free before spending an SMS
-      await sendOtpFor('register', cleanPhone, email.trim());
-      setPhone(cleanPhone);
-      setOtpFlowMode('email_register');
+      if (usePhoneEmail) {
+        await apiRequest('/auth/check-registration', {
+          method: 'POST',
+          body: JSON.stringify({ role, email: email.trim().toLowerCase() }),
+        });
+        setPeStatus('not_verified');
+        setOtpFlowMode('email_register');
+      } else {
+        const cleanPhone = normalizeIndianPhoneDigits(emailPhone);
+        // The API checks that the email & number are free before spending an SMS
+        await sendOtpFor('register', cleanPhone, email.trim());
+        setPhone(cleanPhone);
+        setOtpFlowMode('email_register');
+      }
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'Unable to request OTP for registration.';
+        err instanceof Error ? err.message : 'Unable to continue registration.';
       setFormError(msg);
       toast(msg, 'error');
     } finally {
@@ -467,6 +486,122 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
   }
 
   if (otpFlowMode) {
+    if (otpFlowMode === 'email_register' && usePhoneEmail) {
+      const workerFields =
+        role === 'worker'
+          ? {
+              city_area: cityArea.trim() || undefined,
+              primary_service_slug: serviceSlug,
+              custom_profession: serviceSlug === 'other' ? customProfession.trim() : undefined,
+            }
+          : {};
+      return (
+        <div className="min-h-screen bg-parchment flex flex-col justify-center p-5">
+          <div className="max-w-md w-full mx-auto">
+            <div className="gc-card p-6 sm:p-8 animate-fade-up space-y-5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOtpFlowMode(null);
+                    setOtpError(null);
+                    setOtpSuccess(null);
+                    setPeStatus('not_verified');
+                  }}
+                  disabled={peStatus === 'in_progress'}
+                  className="w-9 h-9 rounded-md bg-gold-light text-walnut flex items-center justify-center hover:bg-gold-medium transition-colors disabled:opacity-50"
+                  aria-label="Go back"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full bg-gold-light text-walnut border border-gold-medium">
+                  <ShieldCheck className="w-3.5 h-3.5 text-gold" />
+                  Phone.Email Mobile OTP
+                </span>
+              </div>
+
+              <div className="text-center space-y-1.5">
+                <div className="w-14 h-14 rounded-2xl bg-gold-light text-walnut flex items-center justify-center mx-auto text-2xl shadow-sm">
+                  📱
+                </div>
+                <h2 className="font-display text-2xl text-walnut">
+                  Verify Mobile to Complete Signup
+                </h2>
+                <p className="text-xs text-mid">
+                  Your {role === 'worker' ? 'worker partner' : 'customer'} account is created only
+                  after your mobile number is verified via Phone.Email OTP.
+                </p>
+                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-parchment border border-border text-xs font-bold text-charcoal">
+                  <span>✉️ {email.trim()}</span>
+                </div>
+              </div>
+
+              {peStatus === 'in_progress' && (
+                <div
+                  role="status"
+                  className="p-3 rounded-[12px] bg-gold-light border border-gold-medium text-walnut text-xs font-semibold flex items-center gap-2"
+                >
+                  <Loader2 className="w-4 h-4 animate-spin text-gold shrink-0" />
+                  <span>Verifying mobile number and creating your account...</span>
+                </div>
+              )}
+
+              {otpError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-[12px] bg-terra-light border border-terra/30 text-terra text-xs font-semibold flex items-start gap-2"
+                >
+                  <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{otpError}</span>
+                </div>
+              )}
+
+              {otpSuccess && (
+                <div className="p-3 rounded-[12px] bg-sage-light border border-sage text-sage-d text-xs font-semibold flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{otpSuccess}</span>
+                </div>
+              )}
+
+              <PhoneEmailButton
+                clientId={phoneEmail.clientId}
+                mode="login"
+                variant="button"
+                fullWidth
+                buttonLabel={
+                  peStatus === 'failed'
+                    ? 'Retry Mobile Verification'
+                    : 'Verify Mobile & Create Account'
+                }
+                buttonClassName="gc-btn-gold w-full py-3.5 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                onStatusChange={(nextStatus) => {
+                  setPeStatus(nextStatus);
+                  if (nextStatus === 'in_progress') {
+                    setOtpError(null);
+                    setOtpSuccess(null);
+                  }
+                }}
+                onErrorMessage={(msg) => setOtpError(msg)}
+                onAuthUrl={async (userJsonUrl) => {
+                  const created = await registerWithPhoneEmail({
+                    role,
+                    userJsonUrl,
+                    full_name: fullName.trim(),
+                    email: email.trim(),
+                    password,
+                    ...workerFields,
+                  });
+                  setOtpSuccess('Mobile verified and account created!');
+                  toast('Mobile verified! Welcome to Go Coolie.', 'success');
+                  navigateAfterVerifiedAuth(created.user as CustomerProfile | WorkerProfile);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     const activeDigits = normalizeIndianPhoneDigits(
       otpFlowMode === 'email_register' ? emailPhone || phone : phone
     );
@@ -705,10 +840,17 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
                 </>
               )}
 
+              {!otpConfig.enabled && (
+                <p className="text-[11px] text-mid">
+                  SMS OTP password reset is not configured on this server. Please use the{' '}
+                  <strong>Email Link</strong> tab above to reset your password.
+                </p>
+              )}
+
               <button
                 type="submit"
-                disabled={submitting || !phoneOtpEnabled}
-                className="gc-btn-gold w-full py-3.5 text-sm inline-flex items-center justify-center gap-2"
+                disabled={submitting || !otpConfig.enabled}
+                className="gc-btn-gold w-full py-3.5 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>
@@ -813,7 +955,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
               </div>
             ) : usePhoneEmail ? (
               <div className="space-y-4">
-                {emailMode === 'register' && (
+                {emailMode === 'register' && !usePhoneEmail && (
                   <>
                     <div>
                       <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
@@ -987,7 +1129,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
               </div>
             ) : (
               <form onSubmit={handleSendPhoneTabOtp} className="space-y-4">
-                {emailMode === 'register' && (
+                {emailMode === 'register' && !usePhoneEmail && (
                   <>
                     <div>
                       <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
@@ -1117,7 +1259,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
             )
           ) : (
             <form onSubmit={handleEmailSubmit} className="space-y-3.5">
-              {emailMode === 'register' && (
+              {emailMode === 'register' && !usePhoneEmail && (
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
                     Full Name *
@@ -1146,7 +1288,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
                 />
               </div>
 
-              {emailMode === 'register' && (
+              {emailMode === 'register' && !usePhoneEmail && (
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-mid mb-1">
                     Mobile Number * (OTP verified before signup completes)
@@ -1256,6 +1398,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ fixedRole }) => {
                   {submitting
                     ? emailMode === 'login'
                       ? 'Signing in...'
+                      : usePhoneEmail
+                      ? 'Checking details...'
                       : 'Sending Verification OTP...'
                     : emailMode === 'login'
                     ? `Sign In as ${role === 'worker' ? 'Worker' : 'Customer'}`

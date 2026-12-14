@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
-import { buildEnv, validateEnvConfig } from '../config/env.js';
+import { buildEnv, parseAllowedOrigins, validateEnvConfig } from '../config/env.js';
 import {
   processRazorpayWebhook,
   verifyRazorpayWebhookSignature,
@@ -27,6 +27,7 @@ import {
 import {
   fetchPhoneEmailProfile,
   loginOrRegisterWithPhoneEmail,
+  registerWithPhoneEmail,
   validatePhoneEmailUrl,
   verifyPhoneEmailAndPersist,
 } from '../services/phoneEmail.js';
@@ -80,9 +81,22 @@ test('validateEnvConfig rejects unsafe production defaults and allows valid prod
     })
   );
 
-  const prodBuilt = buildEnv({ NODE_ENV: 'production' });
+  const prodBuilt = buildEnv({
+    NODE_ENV: 'production',
+    CLIENT_ORIGIN: 'https://go-coolie.vercel.app/',
+    CORS_ORIGINS: 'https://go-coolie.vercel.app/, https://admin.gocoolie.in/',
+    DB_SSL: 'true',
+  });
   assert.equal(prodBuilt.adminSeed.password, '');
   assert.equal(prodBuilt.jwtSecret, '');
+  assert.equal(prodBuilt.host, '0.0.0.0');
+  assert.equal(prodBuilt.clientOrigin, 'https://go-coolie.vercel.app');
+  assert.deepEqual(
+    parseAllowedOrigins({ NODE_ENV: 'production', CLIENT_ORIGIN: 'https://go-coolie.vercel.app/' }),
+    ['https://go-coolie.vercel.app']
+  );
+  assert.equal(prodBuilt.db.ssl, true);
+  assert.equal(prodBuilt.db.sslRejectUnauthorized, true);
 });
 
 // 2. Supabase Auth Phone Extraction, Sync & Profile Verification Tests
@@ -970,6 +984,114 @@ test('loginOrRegisterWithPhoneEmail registers new user and logs in existing user
   assert.equal(workerReg.isNewUser, true);
   assert.equal(workerInsertedParams[4], 'elec');
   assert.equal(workerServiceSynced, true);
+});
+
+test('registerWithPhoneEmail creates email/password customer & worker accounts only after verified Phone.Email mobile OTP', async () => {
+  const seenUrls = new Set();
+  const mockFetch = (phone) => async () => ({
+    status: 200,
+    ok: true,
+    headers: new Map(),
+    text: async () =>
+      JSON.stringify({
+        user_country_code: '91',
+        user_phone_number: phone,
+        user_first_name: 'Email',
+        user_last_name: 'Signup',
+      }),
+  });
+
+  // Duplicate email rejected before creating row
+  await assert.rejects(
+    () =>
+      registerWithPhoneEmail({
+        role: 'customer',
+        userJsonUrl: 'https://user.phone.email/reg_dup_email.json',
+        fullName: 'Test User',
+        email: 'taken@example.com',
+        password: 'password123',
+        fetchFn: mockFetch('9876543213'),
+        withTransactionFn: async (fn) =>
+          fn({
+            async execute(sql) {
+              if (sql.includes('FROM verified_phone_email_urls')) return [[]];
+              if (sql.includes('FROM customers WHERE email = ?')) return [[{ id: 10 }]];
+              return [[]];
+            },
+          }),
+      }),
+    (err) => err.status === 409 && err.code === 'EMAIL_ALREADY_IN_USE'
+  );
+
+  // Successful customer creation hashes password and marks mobile_verified = 1
+  let savedParams = null;
+  const createdCust = await registerWithPhoneEmail({
+    role: 'customer',
+    userJsonUrl: 'https://user.phone.email/reg_ok_cust.json',
+    fullName: 'Priya Nair',
+    email: 'priya@example.com',
+    password: 'strongpassword',
+    fetchFn: mockFetch('9876543214'),
+    withTransactionFn: async (fn) =>
+      fn({
+        async execute(sql, params) {
+          if (sql.includes('FROM verified_phone_email_urls')) {
+            return [seenUrls.has(params[0]) ? [{ id: 1 }] : []];
+          }
+          if (sql.includes('FROM customers WHERE email = ?')) return [[]];
+          if (sql.includes('FROM customers WHERE phone = ?')) return [[]];
+          if (sql.includes('INSERT INTO customers')) {
+            savedParams = params;
+            return [{ insertId: 55 }];
+          }
+          if (sql.includes('INSERT INTO verified_phone_email_urls')) {
+            seenUrls.add(params[0]);
+            return [{ insertId: 1 }];
+          }
+          if (sql.includes('FROM customers WHERE id = ?')) {
+            return [[{
+              id: 55,
+              email: savedParams[0],
+              password_hash: savedParams[1],
+              full_name: savedParams[2],
+              phone: savedParams[3],
+              phone_country_code: savedParams[4],
+              mobile_verified: 1,
+            }]];
+          }
+          return [[]];
+        },
+      }),
+  });
+  assert.equal(createdCust.user.id, 55);
+  assert.equal(createdCust.user.email, 'priya@example.com');
+  assert.equal(createdCust.user.phone, '9876543214');
+  assert.equal(createdCust.user.mobile_verified, 1);
+  assert.equal('password_hash' in createdCust.user, false);
+  assert.notEqual(savedParams[1], 'strongpassword');
+
+  // Replaying same URL is rejected
+  await assert.rejects(
+    () =>
+      registerWithPhoneEmail({
+        role: 'customer',
+        userJsonUrl: 'https://user.phone.email/reg_ok_cust.json',
+        fullName: 'Replay',
+        email: 'replay@example.com',
+        password: 'strongpassword',
+        fetchFn: mockFetch('9876543214'),
+        withTransactionFn: async (fn) =>
+          fn({
+            async execute(sql, params) {
+              if (sql.includes('FROM verified_phone_email_urls')) {
+                return [seenUrls.has(params[0]) ? [{ id: 1 }] : []];
+              }
+              return [[]];
+            },
+          }),
+      }),
+    (err) => err.status === 409 && err.code === 'VERIFICATION_REPLAY'
+  );
 });
 
 test('Booking arrival PIN is hidden from workers and strictly validated when starting work', () => {
